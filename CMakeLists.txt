@@ -1,6 +1,6 @@
-cmake_minimum_required(VERSION 4.1)
-project(wypozyczalniasamochodow)
+cmake_minimum_required(VERSION 3.10)
+project(wypozyczalniasamochodow CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 17)
 
-add_executable(wypozyczalniasamochodow main.cpp)
+add_executable(kierownik src/kierownik.cpp)

@@ -1,0 +1,28 @@
+#pragma once
+
+constexpr int LICZBA_PUNKTOW = 5;
+constexpr int LICZBA_KLAS = 6;
+constexpr int MAKS_AUT_KLASY_W_PUNKCIE = 5;
+constexpr int MAX_AUT = LICZBA_PUNKTOW * LICZBA_KLAS * MAKS_AUT_KLASY_W_PUNKCIE;
+
+enum Klasa { KLASA_A, KLASA_B, KLASA_C, KLASA_D, KLASA_SUV, KLASA_VAN };
+
+enum StanAuta { AUTO_WOLNE, AUTO_WYPOZYCZONE };
+
+struct Auto {
+    int id;
+    int klasa;
+    int punkt;
+    int stan;
+};
+
+struct StanWspolny {
+    int limity[LICZBA_KLAS];
+    int liczba_aut;
+    Auto auta[MAX_AUT];
+};
+
+inline const char* nazwa_klasy(int k) {
+    static const char* nazwy[LICZBA_KLAS] = {"A", "B", "C", "D", "SUV", "VAN"};
+    return nazwy[k];
+}
