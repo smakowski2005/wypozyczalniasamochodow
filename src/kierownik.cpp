@@ -6,7 +6,10 @@
 #include <cstring>
 #include <ctime>
 #include <sys/ipc.h>
+#include <sys/sem.h>
 #include <sys/shm.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static bool na_liczbe(const char* tekst, long min, long max, int* wynik) {
     char* koniec;
@@ -56,6 +59,11 @@ static void wypisz_flote(const StanWspolny* s) {
     }
 }
 
+static void usun_ipc(int shm_id, int sem_id) {
+    if (shmctl(shm_id, IPC_RMID, nullptr) == -1) perror("shmctl IPC_RMID");
+    if (semctl(sem_id, 0, IPC_RMID) == -1) perror("semctl IPC_RMID");
+}
+
 int main(int argc, char* argv[]) {
     int limity[LICZBA_KLAS] = {15, 15, 10, 10, 8, 4};
 
@@ -73,22 +81,30 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    key_t klucz = ftok(".", 'S');
-    if (klucz == -1) {
+    key_t klucz_shm = ftok(".", ID_PAMIEC);
+    key_t klucz_sem = ftok(".", ID_SEMAFOR);
+    if (klucz_shm == -1 || klucz_sem == -1) {
         perror("ftok");
         return 1;
     }
 
-    int shm_id = shmget(klucz, sizeof(StanWspolny), IPC_CREAT | IPC_EXCL | 0600);
+    int shm_id = shmget(klucz_shm, sizeof(StanWspolny), IPC_CREAT | IPC_EXCL | 0600);
     if (shm_id == -1) {
         perror("shmget");
+        return 1;
+    }
+
+    int sem_id = semget(klucz_sem, 1, IPC_CREAT | IPC_EXCL | 0600);
+    if (sem_id == -1) {
+        perror("semget");
+        shmctl(shm_id, IPC_RMID, nullptr);
         return 1;
     }
 
     StanWspolny* stan = static_cast<StanWspolny*>(shmat(shm_id, nullptr, 0));
     if (stan == reinterpret_cast<StanWspolny*>(-1)) {
         perror("shmat");
-        shmctl(shm_id, IPC_RMID, nullptr);
+        usun_ipc(shm_id, sem_id);
         return 1;
     }
 
@@ -97,7 +113,49 @@ int main(int argc, char* argv[]) {
     losuj_flote(stan);
     wypisz_flote(stan);
 
+    union semun arg;
+    arg.val = 1;
+    if (semctl(sem_id, 0, SETVAL, arg) == -1) {
+        perror("semctl SETVAL");
+        shmdt(stan);
+        usun_ipc(shm_id, sem_id);
+        return 1;
+    }
+
+    fflush(stdout);
+    int uruchomione = 0;
+    for (int p = 0; p < LICZBA_PUNKTOW; p++) {
+        pid_t pid = fork();
+        if (pid == -1) {
+            perror("fork");
+            break;
+        }
+        if (pid == 0) {
+            char nr[4];
+            snprintf(nr, sizeof nr, "%d", p + 1);
+            execl("./pracownik", "pracownik", nr, static_cast<char*>(nullptr));
+            perror("execl ./pracownik");
+            _exit(1);
+        }
+        uruchomione++;
+    }
+
+    for (int i = 0; i < uruchomione; i++) {
+        int status;
+        pid_t pid = wait(&status);
+        if (pid == -1) {
+            if (errno == EINTR) {
+                i--;
+                continue;
+            }
+            perror("wait");
+            break;
+        }
+        if (WIFEXITED(status) && WEXITSTATUS(status) != 0)
+            fprintf(stderr, "Pracownik PID %d zakonczyl sie bledem (%d)\n", pid, WEXITSTATUS(status));
+    }
+
     if (shmdt(stan) == -1) perror("shmdt");
-    if (shmctl(shm_id, IPC_RMID, nullptr) == -1) perror("shmctl IPC_RMID");
+    usun_ipc(shm_id, sem_id);
     return 0;
 }
