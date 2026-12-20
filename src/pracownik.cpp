@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <sys/ipc.h>
+#include <sys/msg.h>
 #include <sys/sem.h>
 #include <sys/shm.h>
 #include <unistd.h>
@@ -34,7 +35,8 @@ int main(int argc, char* argv[]) {
 
     key_t klucz_shm = ftok(".", ID_PAMIEC);
     key_t klucz_sem = ftok(".", ID_SEMAFOR);
-    if (klucz_shm == -1 || klucz_sem == -1) {
+    key_t klucz_kol = ftok(".", ID_KOLEJKA);
+    if (klucz_shm == -1 || klucz_sem == -1 || klucz_kol == -1) {
         perror("ftok");
         return 1;
     }
@@ -47,6 +49,12 @@ int main(int argc, char* argv[]) {
     int sem_id = semget(klucz_sem, 1, 0);
     if (sem_id == -1) {
         perror("semget");
+        return 1;
+    }
+
+    int kol_id = msgget(klucz_kol, 0);
+    if (kol_id == -1) {
+        perror("msgget");
         return 1;
     }
 
@@ -68,6 +76,20 @@ int main(int argc, char* argv[]) {
 
     printf("[PID %d] Pracownik W%d: A=%d B=%d C=%d D=%d SUV=%d VAN=%d\n", getpid(), punkt + 1,
            ile[KLASA_A], ile[KLASA_B], ile[KLASA_C], ile[KLASA_D], ile[KLASA_SUV], ile[KLASA_VAN]);
+    fflush(stdout);
+
+    while (true) {
+        Komunikat kom;
+        if (msgrcv(kol_id, &kom, ROZMIAR_KOMUNIKATU, punkt + 1, 0) == -1) {
+            if (errno == EINTR) continue;
+            perror("msgrcv");
+            break;
+        }
+        if (kom.rodzaj == KOM_KONIEC) {
+            printf("[PID %d] Pracownik W%d konczy prace\n", getpid(), punkt + 1);
+            break;
+        }
+    }
 
     if (shmdt(stan) == -1) perror("shmdt");
     return 0;

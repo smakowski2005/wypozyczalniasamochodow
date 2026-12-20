@@ -6,6 +6,7 @@
 #include <cstring>
 #include <ctime>
 #include <sys/ipc.h>
+#include <sys/msg.h>
 #include <sys/sem.h>
 #include <sys/shm.h>
 #include <sys/wait.h>
@@ -59,9 +60,10 @@ static void wypisz_flote(const StanWspolny* s) {
     }
 }
 
-static void usun_ipc(int shm_id, int sem_id) {
+static void usun_ipc(int shm_id, int sem_id, int kol_id) {
     if (shmctl(shm_id, IPC_RMID, nullptr) == -1) perror("shmctl IPC_RMID");
     if (semctl(sem_id, 0, IPC_RMID) == -1) perror("semctl IPC_RMID");
+    if (kol_id != -1 && msgctl(kol_id, IPC_RMID, nullptr) == -1) perror("msgctl IPC_RMID");
 }
 
 int main(int argc, char* argv[]) {
@@ -83,7 +85,8 @@ int main(int argc, char* argv[]) {
 
     key_t klucz_shm = ftok(".", ID_PAMIEC);
     key_t klucz_sem = ftok(".", ID_SEMAFOR);
-    if (klucz_shm == -1 || klucz_sem == -1) {
+    key_t klucz_kol = ftok(".", ID_KOLEJKA);
+    if (klucz_shm == -1 || klucz_sem == -1 || klucz_kol == -1) {
         perror("ftok");
         return 1;
     }
@@ -101,10 +104,17 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    int kol_id = msgget(klucz_kol, IPC_CREAT | IPC_EXCL | 0600);
+    if (kol_id == -1) {
+        perror("msgget");
+        usun_ipc(shm_id, sem_id, -1);
+        return 1;
+    }
+
     StanWspolny* stan = static_cast<StanWspolny*>(shmat(shm_id, nullptr, 0));
     if (stan == reinterpret_cast<StanWspolny*>(-1)) {
         perror("shmat");
-        usun_ipc(shm_id, sem_id);
+        usun_ipc(shm_id, sem_id, kol_id);
         return 1;
     }
 
@@ -118,7 +128,7 @@ int main(int argc, char* argv[]) {
     if (semctl(sem_id, 0, SETVAL, arg) == -1) {
         perror("semctl SETVAL");
         shmdt(stan);
-        usun_ipc(shm_id, sem_id);
+        usun_ipc(shm_id, sem_id, kol_id);
         return 1;
     }
 
@@ -140,6 +150,20 @@ int main(int argc, char* argv[]) {
         uruchomione++;
     }
 
+    printf("Wcisnij Enter, aby zakonczyc symulacje\n");
+    fflush(stdout);
+    int znak;
+    while ((znak = getchar()) != '\n' && znak != EOF) {
+    }
+
+    for (int p = 0; p < LICZBA_PUNKTOW; p++) {
+        Komunikat kom = {};
+        kom.mtype = p + 1;
+        kom.rodzaj = KOM_KONIEC;
+        kom.nadawca = getpid();
+        if (msgsnd(kol_id, &kom, ROZMIAR_KOMUNIKATU, 0) == -1) perror("msgsnd KONIEC");
+    }
+
     for (int i = 0; i < uruchomione; i++) {
         int status;
         pid_t pid = wait(&status);
@@ -156,6 +180,6 @@ int main(int argc, char* argv[]) {
     }
 
     if (shmdt(stan) == -1) perror("shmdt");
-    usun_ipc(shm_id, sem_id);
+    usun_ipc(shm_id, sem_id, kol_id);
     return 0;
 }

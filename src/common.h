@@ -1,5 +1,7 @@
 #pragma once
 
+#include <sys/types.h>
+
 constexpr int LICZBA_PUNKTOW = 5;
 constexpr int LICZBA_KLAS = 6;
 constexpr int MAKS_AUT_KLASY_W_PUNKCIE = 5;
@@ -7,6 +9,7 @@ constexpr int MAX_AUT = LICZBA_PUNKTOW * LICZBA_KLAS * MAKS_AUT_KLASY_W_PUNKCIE;
 
 constexpr int ID_PAMIEC = 'S';
 constexpr int ID_SEMAFOR = 'M';
+constexpr int ID_KOLEJKA = 'Q';
 
 enum Klasa { KLASA_A, KLASA_B, KLASA_C, KLASA_D, KLASA_SUV, KLASA_VAN };
 
@@ -35,3 +38,13 @@ union semun {
     struct semid_ds* buf;
     unsigned short* array;
 };
+
+enum RodzajKomunikatu { KOM_KONIEC };
+
+struct Komunikat {
+    long mtype;
+    int rodzaj;
+    pid_t nadawca;
+};
+
+constexpr size_t ROZMIAR_KOMUNIKATU = sizeof(Komunikat) - sizeof(long);
