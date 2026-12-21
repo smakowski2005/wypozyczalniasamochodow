@@ -66,6 +66,17 @@ static void usun_ipc(int shm_id, int sem_id, int kol_id) {
     if (kol_id != -1 && msgctl(kol_id, IPC_RMID, nullptr) == -1) perror("msgctl IPC_RMID");
 }
 
+static void czekaj_na(pid_t pid, const char* kto) {
+    int status;
+    while (waitpid(pid, &status, 0) == -1) {
+        if (errno == EINTR) continue;
+        perror("waitpid");
+        return;
+    }
+    if (WIFEXITED(status) && WEXITSTATUS(status) != 0)
+        fprintf(stderr, "%s PID %d zakonczyl sie bledem (%d)\n", kto, pid, WEXITSTATUS(status));
+}
+
 int main(int argc, char* argv[]) {
     int limity[LICZBA_KLAS] = {15, 15, 10, 10, 8, 4};
 
@@ -133,6 +144,7 @@ int main(int argc, char* argv[]) {
     }
 
     fflush(stdout);
+    pid_t pracownicy[LICZBA_PUNKTOW];
     int uruchomione = 0;
     for (int p = 0; p < LICZBA_PUNKTOW; p++) {
         pid_t pid = fork();
@@ -147,7 +159,15 @@ int main(int argc, char* argv[]) {
             perror("execl ./pracownik");
             _exit(1);
         }
-        uruchomione++;
+        pracownicy[uruchomione++] = pid;
+    }
+
+    pid_t klient = fork();
+    if (klient == -1) perror("fork");
+    if (klient == 0) {
+        execl("./klient", "klient", static_cast<char*>(nullptr));
+        perror("execl ./klient");
+        _exit(1);
     }
 
     printf("Wcisnij Enter, aby zakonczyc symulacje\n");
@@ -164,22 +184,11 @@ int main(int argc, char* argv[]) {
         if (msgsnd(kol_id, &kom, ROZMIAR_KOMUNIKATU, 0) == -1) perror("msgsnd KONIEC");
     }
 
-    for (int i = 0; i < uruchomione; i++) {
-        int status;
-        pid_t pid = wait(&status);
-        if (pid == -1) {
-            if (errno == EINTR) {
-                i--;
-                continue;
-            }
-            perror("wait");
-            break;
-        }
-        if (WIFEXITED(status) && WEXITSTATUS(status) != 0)
-            fprintf(stderr, "Pracownik PID %d zakonczyl sie bledem (%d)\n", pid, WEXITSTATUS(status));
-    }
+    for (int i = 0; i < uruchomione; i++) czekaj_na(pracownicy[i], "Pracownik");
 
     if (shmdt(stan) == -1) perror("shmdt");
     usun_ipc(shm_id, sem_id, kol_id);
+
+    if (klient != -1) czekaj_na(klient, "Klient");
     return 0;
 }

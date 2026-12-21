@@ -39,12 +39,13 @@ union semun {
     unsigned short* array;
 };
 
-enum RodzajKomunikatu { KOM_KONIEC };
+enum RodzajKomunikatu { KOM_KONIEC, KOM_PROSBA, KOM_JEST_AUTO, KOM_BRAK_AUTA };
 
 struct Komunikat {
     long mtype;
     int rodzaj;
     pid_t nadawca;
+    int klasa;
 };
 
 constexpr size_t ROZMIAR_KOMUNIKATU = sizeof(Komunikat) - sizeof(long);

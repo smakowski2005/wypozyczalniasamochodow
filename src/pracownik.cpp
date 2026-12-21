@@ -20,6 +20,15 @@ static int sem_op(int sem_id, int zmiana) {
     return 0;
 }
 
+static int policz_wolne(const StanWspolny* stan, int sem_id, int punkt, int ile[LICZBA_KLAS]) {
+    for (int k = 0; k < LICZBA_KLAS; k++) ile[k] = 0;
+    if (sem_op(sem_id, -1) == -1) return -1;
+    for (int i = 0; i < stan->liczba_aut; i++)
+        if (stan->auta[i].punkt == punkt && stan->auta[i].stan == AUTO_WOLNE)
+            ile[stan->auta[i].klasa]++;
+    return sem_op(sem_id, 1);
+}
+
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         fprintf(stderr, "Uzycie: %s <nr_punktu 1..%d>\n", argv[0], LICZBA_PUNKTOW);
@@ -64,15 +73,11 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    int ile[LICZBA_KLAS] = {};
-    if (sem_op(sem_id, -1) == -1) {
+    int ile[LICZBA_KLAS];
+    if (policz_wolne(stan, sem_id, punkt, ile) == -1) {
         shmdt(stan);
         return 1;
     }
-    for (int i = 0; i < stan->liczba_aut; i++)
-        if (stan->auta[i].punkt == punkt && stan->auta[i].stan == AUTO_WOLNE)
-            ile[stan->auta[i].klasa]++;
-    sem_op(sem_id, 1);
 
     printf("[PID %d] Pracownik W%d: A=%d B=%d C=%d D=%d SUV=%d VAN=%d\n", getpid(), punkt + 1,
            ile[KLASA_A], ile[KLASA_B], ile[KLASA_C], ile[KLASA_D], ile[KLASA_SUV], ile[KLASA_VAN]);
@@ -88,6 +93,23 @@ int main(int argc, char* argv[]) {
         if (kom.rodzaj == KOM_KONIEC) {
             printf("[PID %d] Pracownik W%d konczy prace\n", getpid(), punkt + 1);
             break;
+        }
+        if (kom.rodzaj == KOM_PROSBA) {
+            if (policz_wolne(stan, sem_id, punkt, ile) == -1) break;
+
+            Komunikat odp = {};
+            odp.mtype = kom.nadawca;
+            odp.rodzaj = ile[kom.klasa] > 0 ? KOM_JEST_AUTO : KOM_BRAK_AUTA;
+            odp.nadawca = getpid();
+            odp.klasa = kom.klasa;
+            printf("[PID %d] Pracownik W%d: klient %d pyta o klase %s, wolnych: %d\n", getpid(),
+                   punkt + 1, kom.nadawca, nazwa_klasy(kom.klasa), ile[kom.klasa]);
+            fflush(stdout);
+            while (msgsnd(kol_id, &odp, ROZMIAR_KOMUNIKATU, 0) == -1) {
+                if (errno == EINTR) continue;
+                perror("msgsnd");
+                break;
+            }
         }
     }
 
