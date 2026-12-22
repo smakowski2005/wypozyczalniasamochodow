@@ -50,8 +50,9 @@ int main() {
         return 1;
     }
 
-    if (odpowiedz.rodzaj == KOM_JEST_AUTO)
-        printf("[PID %d] Klient: w W%d jest auto klasy %s\n", getpid(), punkt + 1, nazwa_klasy(klasa));
+    if (odpowiedz.rodzaj == KOM_WYDANO_AUTO)
+        printf("[PID %d] Klient: odebral w W%d auto #%d klasy %s\n", getpid(), punkt + 1,
+               odpowiedz.id_auta, nazwa_klasy(klasa));
     else
         printf("[PID %d] Klient: w W%d brak auta klasy %s, odchodzi\n", getpid(), punkt + 1,
                nazwa_klasy(klasa));

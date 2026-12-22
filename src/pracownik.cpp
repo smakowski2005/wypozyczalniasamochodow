@@ -29,6 +29,22 @@ static int policz_wolne(const StanWspolny* stan, int sem_id, int punkt, int ile[
     return sem_op(sem_id, 1);
 }
 
+static int wypozycz(StanWspolny* stan, int sem_id, int punkt, int klasa, pid_t klient) {
+    int id = 0;
+    if (sem_op(sem_id, -1) == -1) return -1;
+    for (int i = 0; i < stan->liczba_aut; i++) {
+        Auto& a = stan->auta[i];
+        if (a.punkt == punkt && a.klasa == klasa && a.stan == AUTO_WOLNE) {
+            a.stan = AUTO_WYPOZYCZONE;
+            a.klient = klient;
+            id = a.id;
+            break;
+        }
+    }
+    if (sem_op(sem_id, 1) == -1) return -1;
+    return id;
+}
+
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         fprintf(stderr, "Uzycie: %s <nr_punktu 1..%d>\n", argv[0], LICZBA_PUNKTOW);
@@ -95,15 +111,21 @@ int main(int argc, char* argv[]) {
             break;
         }
         if (kom.rodzaj == KOM_PROSBA) {
-            if (policz_wolne(stan, sem_id, punkt, ile) == -1) break;
+            int id = wypozycz(stan, sem_id, punkt, kom.klasa, kom.nadawca);
+            if (id == -1) break;
 
             Komunikat odp = {};
             odp.mtype = kom.nadawca;
-            odp.rodzaj = ile[kom.klasa] > 0 ? KOM_JEST_AUTO : KOM_BRAK_AUTA;
+            odp.rodzaj = id > 0 ? KOM_WYDANO_AUTO : KOM_BRAK_AUTA;
             odp.nadawca = getpid();
             odp.klasa = kom.klasa;
-            printf("[PID %d] Pracownik W%d: klient %d pyta o klase %s, wolnych: %d\n", getpid(),
-                   punkt + 1, kom.nadawca, nazwa_klasy(kom.klasa), ile[kom.klasa]);
+            odp.id_auta = id;
+            if (id > 0)
+                printf("[PID %d] Pracownik W%d: wydano auto #%d klasy %s klientowi %d\n", getpid(),
+                       punkt + 1, id, nazwa_klasy(kom.klasa), kom.nadawca);
+            else
+                printf("[PID %d] Pracownik W%d: brak auta klasy %s dla klienta %d\n", getpid(),
+                       punkt + 1, nazwa_klasy(kom.klasa), kom.nadawca);
             fflush(stdout);
             while (msgsnd(kol_id, &odp, ROZMIAR_KOMUNIKATU, 0) == -1) {
                 if (errno == EINTR) continue;

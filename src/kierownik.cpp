@@ -36,6 +36,7 @@ static void losuj_flote(StanWspolny* s) {
                 a.klasa = k;
                 a.punkt = p;
                 a.stan = AUTO_WOLNE;
+                a.klient = 0;
                 s->liczba_aut++;
             }
         }
@@ -185,6 +186,11 @@ int main(int argc, char* argv[]) {
     }
 
     for (int i = 0; i < uruchomione; i++) czekaj_na(pracownicy[i], "Pracownik");
+
+    int wypozyczone = 0;
+    for (int i = 0; i < stan->liczba_aut; i++)
+        if (stan->auta[i].stan == AUTO_WYPOZYCZONE) wypozyczone++;
+    printf("Wypozyczone auta: %d z %d\n", wypozyczone, stan->liczba_aut);
 
     if (shmdt(stan) == -1) perror("shmdt");
     usun_ipc(shm_id, sem_id, kol_id);

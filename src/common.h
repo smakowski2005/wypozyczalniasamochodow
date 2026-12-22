@@ -20,6 +20,7 @@ struct Auto {
     int klasa;
     int punkt;
     int stan;
+    pid_t klient;
 };
 
 struct StanWspolny {
@@ -39,13 +40,14 @@ union semun {
     unsigned short* array;
 };
 
-enum RodzajKomunikatu { KOM_KONIEC, KOM_PROSBA, KOM_JEST_AUTO, KOM_BRAK_AUTA };
+enum RodzajKomunikatu { KOM_KONIEC, KOM_PROSBA, KOM_WYDANO_AUTO, KOM_BRAK_AUTA };
 
 struct Komunikat {
     long mtype;
     int rodzaj;
     pid_t nadawca;
     int klasa;
+    int id_auta;
 };
 
 constexpr size_t ROZMIAR_KOMUNIKATU = sizeof(Komunikat) - sizeof(long);
