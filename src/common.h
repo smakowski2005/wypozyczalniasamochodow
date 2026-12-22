@@ -6,6 +6,7 @@ constexpr int LICZBA_PUNKTOW = 5;
 constexpr int LICZBA_KLAS = 6;
 constexpr int MAKS_AUT_KLASY_W_PUNKCIE = 5;
 constexpr int MAX_AUT = LICZBA_PUNKTOW * LICZBA_KLAS * MAKS_AUT_KLASY_W_PUNKCIE;
+constexpr int MAKS_CZAS_JAZDY = 5;
 
 constexpr int ID_PAMIEC = 'S';
 constexpr int ID_SEMAFOR = 'M';
@@ -40,7 +41,15 @@ union semun {
     unsigned short* array;
 };
 
-enum RodzajKomunikatu { KOM_KONIEC, KOM_PROSBA, KOM_WYDANO_AUTO, KOM_BRAK_AUTA };
+enum RodzajKomunikatu {
+    KOM_KONIEC,
+    KOM_PROSBA,
+    KOM_WYDANO_AUTO,
+    KOM_BRAK_AUTA,
+    KOM_ZWROT,
+    KOM_ZWROT_OK,
+    KOM_ZWROT_BLAD
+};
 
 struct Komunikat {
     long mtype;

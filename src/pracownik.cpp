@@ -45,6 +45,30 @@ static int wypozycz(StanWspolny* stan, int sem_id, int punkt, int klasa, pid_t k
     return id;
 }
 
+static int przyjmij_zwrot(StanWspolny* stan, int sem_id, int punkt, int id, pid_t klient) {
+    int przyjeto = 0;
+    if (sem_op(sem_id, -1) == -1) return -1;
+    if (id >= 1 && id <= stan->liczba_aut) {
+        Auto& a = stan->auta[id - 1];
+        if (a.stan == AUTO_WYPOZYCZONE && a.klient == klient) {
+            a.stan = AUTO_WOLNE;
+            a.klient = 0;
+            a.punkt = punkt;
+            przyjeto = 1;
+        }
+    }
+    if (sem_op(sem_id, 1) == -1) return -1;
+    return przyjeto;
+}
+
+static void wyslij(int kol_id, const Komunikat& kom) {
+    while (msgsnd(kol_id, &kom, ROZMIAR_KOMUNIKATU, 0) == -1) {
+        if (errno == EINTR) continue;
+        perror("msgsnd");
+        return;
+    }
+}
+
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         fprintf(stderr, "Uzycie: %s <nr_punktu 1..%d>\n", argv[0], LICZBA_PUNKTOW);
@@ -127,11 +151,22 @@ int main(int argc, char* argv[]) {
                 printf("[PID %d] Pracownik W%d: brak auta klasy %s dla klienta %d\n", getpid(),
                        punkt + 1, nazwa_klasy(kom.klasa), kom.nadawca);
             fflush(stdout);
-            while (msgsnd(kol_id, &odp, ROZMIAR_KOMUNIKATU, 0) == -1) {
-                if (errno == EINTR) continue;
-                perror("msgsnd");
-                break;
-            }
+            wyslij(kol_id, odp);
+        }
+        if (kom.rodzaj == KOM_ZWROT) {
+            int przyjeto = przyjmij_zwrot(stan, sem_id, punkt, kom.id_auta, kom.nadawca);
+            if (przyjeto == -1) break;
+
+            Komunikat odp = {};
+            odp.mtype = kom.nadawca;
+            odp.rodzaj = przyjeto ? KOM_ZWROT_OK : KOM_ZWROT_BLAD;
+            odp.nadawca = getpid();
+            odp.klasa = kom.klasa;
+            odp.id_auta = kom.id_auta;
+            printf("[PID %d] Pracownik W%d: %s auto #%d od klienta %d\n", getpid(), punkt + 1,
+                   przyjeto ? "przyjeto" : "odrzucono", kom.id_auta, kom.nadawca);
+            fflush(stdout);
+            wyslij(kol_id, odp);
         }
     }
 
