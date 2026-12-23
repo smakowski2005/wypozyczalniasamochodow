@@ -110,7 +110,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    int sem_id = semget(klucz_sem, 1, IPC_CREAT | IPC_EXCL | 0600);
+    int sem_id = semget(klucz_sem, LICZBA_SEMAFOROW, IPC_CREAT | IPC_EXCL | 0600);
     if (sem_id == -1) {
         perror("semget");
         shmctl(shm_id, IPC_RMID, nullptr);
@@ -137,9 +137,12 @@ int main(int argc, char* argv[]) {
     wypisz_flote(stan);
 
     union semun arg;
-    arg.val = 1;
-    if (semctl(sem_id, 0, SETVAL, arg) == -1) {
-        perror("semctl SETVAL");
+    unsigned short wartosci[LICZBA_SEMAFOROW];
+    wartosci[SEM_MUTEX] = 1;
+    for (int p = 0; p < LICZBA_PUNKTOW; p++) wartosci[SEM_MIEJSCA + p] = MAKS_OCZEKUJACYCH;
+    arg.array = wartosci;
+    if (semctl(sem_id, 0, SETALL, arg) == -1) {
+        perror("semctl SETALL");
         shmdt(stan);
         usun_ipc(shm_id, sem_id, kol_id);
         return 1;

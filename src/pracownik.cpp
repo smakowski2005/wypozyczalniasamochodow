@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 static int sem_op(int sem_id, int zmiana) {
-    struct sembuf op = {0, static_cast<short>(zmiana), SEM_UNDO};
+    struct sembuf op = {SEM_MUTEX, static_cast<short>(zmiana), SEM_UNDO};
     while (semop(sem_id, &op, 1) == -1) {
         if (errno != EINTR) {
             perror("semop");
@@ -95,7 +95,7 @@ int main(int argc, char* argv[]) {
         perror("shmget");
         return 1;
     }
-    int sem_id = semget(klucz_sem, 1, 0);
+    int sem_id = semget(klucz_sem, LICZBA_SEMAFOROW, 0);
     if (sem_id == -1) {
         perror("semget");
         return 1;

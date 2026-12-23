@@ -11,6 +11,11 @@ constexpr int LICZBA_KLIENTOW = 30;
 constexpr int MAKS_KLIENTOW = 10000;
 constexpr int MAKS_ODSTEP_MS = 500;
 
+constexpr int SEM_MUTEX = 0;
+constexpr int SEM_MIEJSCA = 1;
+constexpr int LICZBA_SEMAFOROW = SEM_MIEJSCA + LICZBA_PUNKTOW;
+constexpr int MAKS_OCZEKUJACYCH = 20;
+
 constexpr int ID_PAMIEC = 'S';
 constexpr int ID_SEMAFOR = 'M';
 constexpr int ID_KOLEJKA = 'Q';
