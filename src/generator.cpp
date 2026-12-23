@@ -10,14 +10,30 @@
 #include <unistd.h>
 
 static volatile sig_atomic_t koniec = 0;
+static volatile sig_atomic_t zakonczeni = 0;
+static volatile sig_atomic_t bledy = 0;
 
 static void obsluga_sigterm(int) { koniec = 1; }
+
+static void obsluga_sigchld(int) {
+    int stary_errno = errno;
+    int status;
+    while (waitpid(-1, &status, WNOHANG) > 0) {
+        zakonczeni = zakonczeni + 1;
+        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) bledy = bledy + 1;
+    }
+    errno = stary_errno;
+}
 
 static void czekaj_ms(int ms) {
     struct timespec ts;
     ts.tv_sec = ms / 1000;
     ts.tv_nsec = (ms % 1000) * 1000000L;
-    if (nanosleep(&ts, nullptr) == -1 && errno != EINTR) perror("nanosleep");
+    while (!koniec && nanosleep(&ts, &ts) == -1) {
+        if (errno == EINTR) continue;
+        perror("nanosleep");
+        return;
+    }
 }
 
 int main(int argc, char* argv[]) {
@@ -38,7 +54,13 @@ int main(int argc, char* argv[]) {
     sa.sa_handler = obsluga_sigterm;
     sigemptyset(&sa.sa_mask);
     if (sigaction(SIGTERM, &sa, nullptr) == -1) {
-        perror("sigaction");
+        perror("sigaction SIGTERM");
+        return 1;
+    }
+    sa.sa_handler = obsluga_sigchld;
+    sa.sa_flags = SA_NOCLDSTOP;
+    if (sigaction(SIGCHLD, &sa, nullptr) == -1) {
+        perror("sigaction SIGCHLD");
         return 1;
     }
 
@@ -60,17 +82,16 @@ int main(int argc, char* argv[]) {
         czekaj_ms(rand() % (MAKS_ODSTEP_MS + 1));
     }
 
-    int bledy = 0;
-    int status;
-    while (true) {
-        if (wait(&status) == -1) {
-            if (errno == EINTR) continue;
-            if (errno != ECHILD) perror("wait");
-            break;
-        }
-        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) bledy++;
+    sigset_t blokada, poprzednia;
+    sigemptyset(&blokada);
+    sigaddset(&blokada, SIGCHLD);
+    if (sigprocmask(SIG_BLOCK, &blokada, &poprzednia) == -1) {
+        perror("sigprocmask");
+        return 1;
     }
+    while (zakonczeni < uruchomieni) sigsuspend(&poprzednia);
 
-    printf("[PID %d] Generator: obsluzono %d klientow, bledy: %d\n", getpid(), uruchomieni, bledy);
+    printf("[PID %d] Generator: obsluzono %d klientow, bledy: %d\n", getpid(), uruchomieni,
+           static_cast<int>(bledy));
     return 0;
 }
