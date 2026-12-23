@@ -7,6 +7,9 @@ constexpr int LICZBA_KLAS = 6;
 constexpr int MAKS_AUT_KLASY_W_PUNKCIE = 5;
 constexpr int MAX_AUT = LICZBA_PUNKTOW * LICZBA_KLAS * MAKS_AUT_KLASY_W_PUNKCIE;
 constexpr int MAKS_CZAS_JAZDY = 5;
+constexpr int LICZBA_KLIENTOW = 30;
+constexpr int MAKS_KLIENTOW = 10000;
+constexpr int MAKS_ODSTEP_MS = 500;
 
 constexpr int ID_PAMIEC = 'S';
 constexpr int ID_SEMAFOR = 'M';

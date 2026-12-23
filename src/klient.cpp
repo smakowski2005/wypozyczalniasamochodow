@@ -39,6 +39,10 @@ int main() {
     }
     int kol_id = msgget(klucz_kol, 0);
     if (kol_id == -1) {
+        if (errno == ENOENT) {
+            printf("[PID %d] Klient odchodzi, wypozyczalnia zamknieta\n", getpid());
+            return 0;
+        }
         perror("msgget");
         return 1;
     }

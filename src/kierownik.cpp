@@ -1,6 +1,7 @@
 #include "common.h"
 
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -163,11 +164,13 @@ int main(int argc, char* argv[]) {
         pracownicy[uruchomione++] = pid;
     }
 
-    pid_t klient = fork();
-    if (klient == -1) perror("fork");
-    if (klient == 0) {
-        execl("./klient", "klient", static_cast<char*>(nullptr));
-        perror("execl ./klient");
+    pid_t generator = fork();
+    if (generator == -1) perror("fork");
+    if (generator == 0) {
+        char liczba[12];
+        snprintf(liczba, sizeof liczba, "%d", LICZBA_KLIENTOW);
+        execl("./generator", "generator", liczba, static_cast<char*>(nullptr));
+        perror("execl ./generator");
         _exit(1);
     }
 
@@ -176,6 +179,8 @@ int main(int argc, char* argv[]) {
     int znak;
     while ((znak = getchar()) != '\n' && znak != EOF) {
     }
+
+    if (generator != -1 && kill(generator, SIGTERM) == -1) perror("kill generator");
 
     for (int p = 0; p < LICZBA_PUNKTOW; p++) {
         Komunikat kom = {};
@@ -195,6 +200,6 @@ int main(int argc, char* argv[]) {
     if (shmdt(stan) == -1) perror("shmdt");
     usun_ipc(shm_id, sem_id, kol_id);
 
-    if (klient != -1) czekaj_na(klient, "Klient");
+    if (generator != -1) czekaj_na(generator, "Generator");
     return 0;
 }
