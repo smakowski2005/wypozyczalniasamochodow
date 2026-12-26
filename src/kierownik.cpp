@@ -1,4 +1,5 @@
 #include "common.h"
+#include "log.h"
 
 #include <cerrno>
 #include <csignal>
@@ -124,6 +125,11 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (log_utworz() == -1) {
+        usun_ipc(shm_id, sem_id, kol_id);
+        return 1;
+    }
+
     StanWspolny* stan = static_cast<StanWspolny*>(shmat(shm_id, nullptr, 0));
     if (stan == reinterpret_cast<StanWspolny*>(-1)) {
         perror("shmat");
@@ -134,6 +140,7 @@ int main(int argc, char* argv[]) {
     srand(time(nullptr));
     memcpy(stan->limity, limity, sizeof limity);
     losuj_flote(stan);
+    log_zapisz("Start symulacji: %d aut, %d klientow", stan->liczba_aut, LICZBA_KLIENTOW);
     wypisz_flote(stan);
 
     union semun arg;
@@ -198,11 +205,12 @@ int main(int argc, char* argv[]) {
     int wypozyczone = 0;
     for (int i = 0; i < stan->liczba_aut; i++)
         if (stan->auta[i].stan == AUTO_WYPOZYCZONE) wypozyczone++;
-    printf("Wypozyczone auta: %d z %d\n", wypozyczone, stan->liczba_aut);
+    log_zapisz("Koniec symulacji, wypozyczone auta: %d z %d", wypozyczone, stan->liczba_aut);
 
     if (shmdt(stan) == -1) perror("shmdt");
     usun_ipc(shm_id, sem_id, kol_id);
 
     if (generator != -1) czekaj_na(generator, "Generator");
+    log_zamknij();
     return 0;
 }

@@ -3,7 +3,7 @@ project(wypozyczalniasamochodow CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 
-add_executable(kierownik src/kierownik.cpp)
+add_executable(kierownik src/kierownik.cpp src/log.cpp)
 add_executable(pracownik src/pracownik.cpp)
 add_executable(klient src/klient.cpp)
 add_executable(generator src/generator.cpp)

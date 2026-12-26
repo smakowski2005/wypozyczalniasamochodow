@@ -3,8 +3,8 @@ CXXFLAGS = -std=c++17 -Wall -Wextra -g
 
 all: kierownik pracownik klient generator
 
-kierownik: src/kierownik.cpp src/common.h
-	$(CXX) $(CXXFLAGS) -o kierownik src/kierownik.cpp
+kierownik: src/kierownik.cpp src/log.cpp src/log.h src/common.h
+	$(CXX) $(CXXFLAGS) -o kierownik src/kierownik.cpp src/log.cpp
 
 pracownik: src/pracownik.cpp src/common.h
 	$(CXX) $(CXXFLAGS) -o pracownik src/pracownik.cpp
