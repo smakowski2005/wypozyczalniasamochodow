@@ -9,14 +9,18 @@
 static const char* PLIK_LOGU = "symulacja.log";
 static int fd_logu = -1;
 
-int log_utworz() {
-    fd_logu = open(PLIK_LOGU, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0600);
+static int otworz_plik(int flagi) {
+    fd_logu = open(PLIK_LOGU, O_WRONLY | O_APPEND | O_CLOEXEC | flagi, 0600);
     if (fd_logu == -1) {
         perror("open symulacja.log");
         return -1;
     }
     return 0;
 }
+
+int log_utworz() { return otworz_plik(O_CREAT | O_TRUNC); }
+
+int log_otworz() { return otworz_plik(0); }
 
 void log_zapisz(const char* format, ...) {
     char linia[512];

@@ -6,11 +6,11 @@ all: kierownik pracownik klient generator
 kierownik: src/kierownik.cpp src/log.cpp src/log.h src/common.h
 	$(CXX) $(CXXFLAGS) -o kierownik src/kierownik.cpp src/log.cpp
 
-pracownik: src/pracownik.cpp src/common.h
-	$(CXX) $(CXXFLAGS) -o pracownik src/pracownik.cpp
+pracownik: src/pracownik.cpp src/log.cpp src/log.h src/common.h
+	$(CXX) $(CXXFLAGS) -o pracownik src/pracownik.cpp src/log.cpp
 
-klient: src/klient.cpp src/common.h
-	$(CXX) $(CXXFLAGS) -o klient src/klient.cpp
+klient: src/klient.cpp src/log.cpp src/log.h src/common.h
+	$(CXX) $(CXXFLAGS) -o klient src/klient.cpp src/log.cpp
 
 generator: src/generator.cpp src/common.h
 	$(CXX) $(CXXFLAGS) -o generator src/generator.cpp

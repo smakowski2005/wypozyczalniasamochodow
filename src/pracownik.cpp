@@ -1,4 +1,5 @@
 #include "common.h"
+#include "log.h"
 
 #include <cerrno>
 #include <cstdio>
@@ -113,15 +114,19 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (log_otworz() == -1) {
+        shmdt(stan);
+        return 1;
+    }
+
     int ile[LICZBA_KLAS];
     if (policz_wolne(stan, sem_id, punkt, ile) == -1) {
         shmdt(stan);
         return 1;
     }
 
-    printf("[PID %d] Pracownik W%d: A=%d B=%d C=%d D=%d SUV=%d VAN=%d\n", getpid(), punkt + 1,
+    log_zapisz("[PID %d] Pracownik W%d: A=%d B=%d C=%d D=%d SUV=%d VAN=%d", getpid(), punkt + 1,
            ile[KLASA_A], ile[KLASA_B], ile[KLASA_C], ile[KLASA_D], ile[KLASA_SUV], ile[KLASA_VAN]);
-    fflush(stdout);
 
     while (true) {
         Komunikat kom;
@@ -131,7 +136,7 @@ int main(int argc, char* argv[]) {
             break;
         }
         if (kom.rodzaj == KOM_KONIEC) {
-            printf("[PID %d] Pracownik W%d konczy prace\n", getpid(), punkt + 1);
+            log_zapisz("[PID %d] Pracownik W%d konczy prace", getpid(), punkt + 1);
             break;
         }
         if (kom.rodzaj == KOM_PROSBA) {
@@ -145,12 +150,11 @@ int main(int argc, char* argv[]) {
             odp.klasa = kom.klasa;
             odp.id_auta = id;
             if (id > 0)
-                printf("[PID %d] Pracownik W%d: wydano auto #%d klasy %s klientowi %d\n", getpid(),
+                log_zapisz("[PID %d] Pracownik W%d: wydano auto #%d klasy %s klientowi %d", getpid(),
                        punkt + 1, id, nazwa_klasy(kom.klasa), kom.nadawca);
             else
-                printf("[PID %d] Pracownik W%d: brak auta klasy %s dla klienta %d\n", getpid(),
+                log_zapisz("[PID %d] Pracownik W%d: brak auta klasy %s dla klienta %d", getpid(),
                        punkt + 1, nazwa_klasy(kom.klasa), kom.nadawca);
-            fflush(stdout);
             wyslij(kol_id, odp);
         }
         if (kom.rodzaj == KOM_ZWROT) {
@@ -163,13 +167,13 @@ int main(int argc, char* argv[]) {
             odp.nadawca = getpid();
             odp.klasa = kom.klasa;
             odp.id_auta = kom.id_auta;
-            printf("[PID %d] Pracownik W%d: %s auto #%d od klienta %d\n", getpid(), punkt + 1,
+            log_zapisz("[PID %d] Pracownik W%d: %s auto #%d od klienta %d", getpid(), punkt + 1,
                    przyjeto ? "przyjeto" : "odrzucono", kom.id_auta, kom.nadawca);
-            fflush(stdout);
             wyslij(kol_id, odp);
         }
     }
 
     if (shmdt(stan) == -1) perror("shmdt");
+    log_zamknij();
     return 0;
 }
