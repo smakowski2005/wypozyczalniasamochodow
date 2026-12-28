@@ -1,4 +1,5 @@
 #include "common.h"
+#include "ipc.h"
 #include "log.h"
 
 #include <cerrno>
@@ -7,7 +8,6 @@
 #include <sys/ipc.h>
 #include <sys/msg.h>
 #include <sys/sem.h>
-#include <sys/shm.h>
 #include <unistd.h>
 
 static int sem_op(int sem_id, int zmiana) {
@@ -83,19 +83,15 @@ int main(int argc, char* argv[]) {
     }
     int punkt = static_cast<int>(nr) - 1;
 
-    key_t klucz_shm = ftok(".", ID_PAMIEC);
     key_t klucz_sem = ftok(".", ID_SEMAFOR);
     key_t klucz_kol = ftok(".", ID_KOLEJKA);
-    if (klucz_shm == -1 || klucz_sem == -1 || klucz_kol == -1) {
+    if (klucz_sem == -1 || klucz_kol == -1) {
         perror("ftok");
         return 1;
     }
 
-    int shm_id = shmget(klucz_shm, 0, 0);
-    if (shm_id == -1) {
-        perror("shmget");
-        return 1;
-    }
+    int shm_id = pamiec_pobierz();
+    if (shm_id == -1) return 1;
     int sem_id = semget(klucz_sem, LICZBA_SEMAFOROW, 0);
     if (sem_id == -1) {
         perror("semget");
@@ -108,20 +104,17 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    StanWspolny* stan = static_cast<StanWspolny*>(shmat(shm_id, nullptr, 0));
-    if (stan == reinterpret_cast<StanWspolny*>(-1)) {
-        perror("shmat");
-        return 1;
-    }
+    StanWspolny* stan = pamiec_dolacz(shm_id);
+    if (stan == nullptr) return 1;
 
     if (log_otworz() == -1) {
-        shmdt(stan);
+        pamiec_odlacz(stan);
         return 1;
     }
 
     int ile[LICZBA_KLAS];
     if (policz_wolne(stan, sem_id, punkt, ile) == -1) {
-        shmdt(stan);
+        pamiec_odlacz(stan);
         return 1;
     }
 
@@ -173,7 +166,7 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    if (shmdt(stan) == -1) perror("shmdt");
+    pamiec_odlacz(stan);
     log_zamknij();
     return 0;
 }
