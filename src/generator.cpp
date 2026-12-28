@@ -69,7 +69,7 @@ int main(int argc, char* argv[]) {
 
     srand(time(nullptr) ^ getpid());
 
-    log_zapisz("[PID %d] Generator: start, %ld klientow", getpid(), liczba);
+    log_zapisz("Generator: start, %ld klientow", liczba);
 
     int uruchomieni = 0;
     while (uruchomieni < liczba && !koniec) {
@@ -96,7 +96,7 @@ int main(int argc, char* argv[]) {
     }
     while (zakonczeni < uruchomieni) sigsuspend(&poprzednia);
 
-    log_zapisz("[PID %d] Generator: obsluzono %d klientow, bledy: %d", getpid(), uruchomieni,
+    log_zapisz("Generator: obsluzono %d klientow, bledy: %d", uruchomieni,
            static_cast<int>(bledy));
     log_zamknij();
     return 0;

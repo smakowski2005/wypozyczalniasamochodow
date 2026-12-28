@@ -12,7 +12,7 @@
 
 static void zakoncz_po_bledzie(const char* funkcja) {
     if (errno == EIDRM || errno == EINVAL) {
-        log_zapisz("[PID %d] Klient odchodzi, wypozyczalnia zamknieta", getpid());
+        log_zapisz("Klient odchodzi, wypozyczalnia zamknieta");
         exit(0);
     }
     perror(funkcja);
@@ -65,14 +65,14 @@ int main() {
     int kol_id = sem_id == -1 ? -1 : msgget(klucz_kol, 0);
     if (kol_id == -1) {
         if (errno == ENOENT) {
-            log_zapisz("[PID %d] Klient odchodzi, wypozyczalnia zamknieta", getpid());
+            log_zapisz("Klient odchodzi, wypozyczalnia zamknieta");
             return 0;
         }
         perror(sem_id == -1 ? "semget" : "msgget");
         return 1;
     }
 
-    log_zapisz("[PID %d] Klient przychodzi do W%d, chce auto klasy %s", getpid(), punkt + 1,
+    log_zapisz("Klient przychodzi do W%d, chce auto klasy %s", punkt + 1,
            nazwa_klasy(klasa));
 
     Komunikat kom = {};
@@ -83,13 +83,13 @@ int main() {
     Komunikat odp = zapytaj(kol_id, sem_id, punkt, kom);
 
     if (odp.rodzaj != KOM_WYDANO_AUTO) {
-        log_zapisz("[PID %d] Klient: w W%d brak auta klasy %s, odchodzi", getpid(), punkt + 1,
+        log_zapisz("Klient: w W%d brak auta klasy %s, odchodzi", punkt + 1,
                nazwa_klasy(klasa));
         return 0;
     }
 
     unsigned czas_jazdy = 1 + rand() % MAKS_CZAS_JAZDY;
-    log_zapisz("[PID %d] Klient: odebral w W%d auto #%d klasy %s, jedzie na %u s", getpid(), punkt + 1,
+    log_zapisz("Klient: odebral w W%d auto #%d klasy %s, jedzie na %u s", punkt + 1,
            odp.id_auta, nazwa_klasy(klasa), czas_jazdy);
     while (czas_jazdy > 0) czas_jazdy = sleep(czas_jazdy);
 
@@ -102,7 +102,7 @@ int main() {
                 kom.id_auta);
         return 1;
     }
-    log_zapisz("[PID %d] Klient: oddal auto #%d w W%d", getpid(), kom.id_auta, punkt + 1);
+    log_zapisz("Klient: oddal auto #%d w W%d", kom.id_auta, punkt + 1);
     log_zamknij();
     return 0;
 }

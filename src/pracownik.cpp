@@ -125,7 +125,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    log_zapisz("[PID %d] Pracownik W%d: A=%d B=%d C=%d D=%d SUV=%d VAN=%d", getpid(), punkt + 1,
+    log_zapisz("Pracownik W%d: A=%d B=%d C=%d D=%d SUV=%d VAN=%d", punkt + 1,
            ile[KLASA_A], ile[KLASA_B], ile[KLASA_C], ile[KLASA_D], ile[KLASA_SUV], ile[KLASA_VAN]);
 
     while (true) {
@@ -136,7 +136,7 @@ int main(int argc, char* argv[]) {
             break;
         }
         if (kom.rodzaj == KOM_KONIEC) {
-            log_zapisz("[PID %d] Pracownik W%d konczy prace", getpid(), punkt + 1);
+            log_zapisz("Pracownik W%d konczy prace", punkt + 1);
             break;
         }
         if (kom.rodzaj == KOM_PROSBA) {
@@ -150,10 +150,10 @@ int main(int argc, char* argv[]) {
             odp.klasa = kom.klasa;
             odp.id_auta = id;
             if (id > 0)
-                log_zapisz("[PID %d] Pracownik W%d: wydano auto #%d klasy %s klientowi %d", getpid(),
+                log_zapisz("Pracownik W%d: wydano auto #%d klasy %s klientowi %d",
                        punkt + 1, id, nazwa_klasy(kom.klasa), kom.nadawca);
             else
-                log_zapisz("[PID %d] Pracownik W%d: brak auta klasy %s dla klienta %d", getpid(),
+                log_zapisz("Pracownik W%d: brak auta klasy %s dla klienta %d",
                        punkt + 1, nazwa_klasy(kom.klasa), kom.nadawca);
             wyslij(kol_id, odp);
         }
@@ -167,7 +167,7 @@ int main(int argc, char* argv[]) {
             odp.nadawca = getpid();
             odp.klasa = kom.klasa;
             odp.id_auta = kom.id_auta;
-            log_zapisz("[PID %d] Pracownik W%d: %s auto #%d od klienta %d", getpid(), punkt + 1,
+            log_zapisz("Pracownik W%d: %s auto #%d od klienta %d", punkt + 1,
                    przyjeto ? "przyjeto" : "odrzucono", kom.id_auta, kom.nadawca);
             wyslij(kol_id, odp);
         }
