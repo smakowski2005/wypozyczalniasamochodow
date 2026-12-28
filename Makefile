@@ -12,8 +12,8 @@ pracownik: src/pracownik.cpp src/log.cpp src/log.h src/common.h
 klient: src/klient.cpp src/log.cpp src/log.h src/common.h
 	$(CXX) $(CXXFLAGS) -o klient src/klient.cpp src/log.cpp
 
-generator: src/generator.cpp src/common.h
-	$(CXX) $(CXXFLAGS) -o generator src/generator.cpp
+generator: src/generator.cpp src/log.cpp src/log.h src/common.h
+	$(CXX) $(CXXFLAGS) -o generator src/generator.cpp src/log.cpp
 
 clean:
 	rm -f kierownik pracownik klient generator

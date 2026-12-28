@@ -1,4 +1,5 @@
 #include "common.h"
+#include "log.h"
 
 #include <cerrno>
 #include <csignal>
@@ -49,6 +50,8 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (log_otworz() == -1) return 1;
+
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = obsluga_sigterm;
@@ -65,6 +68,8 @@ int main(int argc, char* argv[]) {
     }
 
     srand(time(nullptr) ^ getpid());
+
+    log_zapisz("[PID %d] Generator: start, %ld klientow", getpid(), liczba);
 
     int uruchomieni = 0;
     while (uruchomieni < liczba && !koniec) {
@@ -91,7 +96,8 @@ int main(int argc, char* argv[]) {
     }
     while (zakonczeni < uruchomieni) sigsuspend(&poprzednia);
 
-    printf("[PID %d] Generator: obsluzono %d klientow, bledy: %d\n", getpid(), uruchomieni,
+    log_zapisz("[PID %d] Generator: obsluzono %d klientow, bledy: %d", getpid(), uruchomieni,
            static_cast<int>(bledy));
+    log_zamknij();
     return 0;
 }

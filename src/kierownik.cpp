@@ -50,16 +50,13 @@ static void wypisz_flote(const StanWspolny* s) {
     for (int i = 0; i < s->liczba_aut; i++)
         tabela[s->auta[i].klasa][s->auta[i].punkt]++;
 
-    printf("Flota: %d aut\n", s->liczba_aut);
-    printf("klasa   W1  W2  W3  W4  W5 | suma/limit\n");
+    log_zapisz("Flota: %d aut", s->liczba_aut);
+    log_zapisz("klasa   W1  W2  W3  W4  W5 | suma/limit");
     for (int k = 0; k < LICZBA_KLAS; k++) {
         int suma = 0;
-        printf("%-5s ", nazwa_klasy(k));
-        for (int p = 0; p < LICZBA_PUNKTOW; p++) {
-            printf("%4d", tabela[k][p]);
-            suma += tabela[k][p];
-        }
-        printf(" | %d/%d\n", suma, s->limity[k]);
+        for (int p = 0; p < LICZBA_PUNKTOW; p++) suma += tabela[k][p];
+        log_zapisz("%-5s %4d%4d%4d%4d%4d | %d/%d", nazwa_klasy(k), tabela[k][0], tabela[k][1],
+                   tabela[k][2], tabela[k][3], tabela[k][4], suma, s->limity[k]);
     }
 }
 
@@ -205,12 +202,13 @@ int main(int argc, char* argv[]) {
     int wypozyczone = 0;
     for (int i = 0; i < stan->liczba_aut; i++)
         if (stan->auta[i].stan == AUTO_WYPOZYCZONE) wypozyczone++;
-    log_zapisz("Koniec symulacji, wypozyczone auta: %d z %d", wypozyczone, stan->liczba_aut);
+    int wszystkie = stan->liczba_aut;
 
     if (shmdt(stan) == -1) perror("shmdt");
     usun_ipc(shm_id, sem_id, kol_id);
 
     if (generator != -1) czekaj_na(generator, "Generator");
+    log_zapisz("Koniec symulacji, wypozyczone auta: %d z %d", wypozyczone, wszystkie);
     log_zamknij();
     return 0;
 }
