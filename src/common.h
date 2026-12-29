@@ -43,12 +43,6 @@ inline const char* nazwa_klasy(int k) {
     return nazwy[k];
 }
 
-union semun {
-    int val;
-    struct semid_ds* buf;
-    unsigned short* array;
-};
-
 enum RodzajKomunikatu {
     KOM_KONIEC,
     KOM_PROSBA,

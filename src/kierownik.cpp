@@ -10,7 +10,6 @@
 #include <ctime>
 #include <sys/ipc.h>
 #include <sys/msg.h>
-#include <sys/sem.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -62,7 +61,7 @@ static void wypisz_flote(const StanWspolny* s) {
 
 static void usun_ipc(int shm_id, int sem_id, int kol_id) {
     pamiec_usun(shm_id);
-    if (semctl(sem_id, 0, IPC_RMID) == -1) perror("semctl IPC_RMID");
+    semafory_usun(sem_id);
     if (kol_id != -1 && msgctl(kol_id, IPC_RMID, nullptr) == -1) perror("msgctl IPC_RMID");
 }
 
@@ -94,9 +93,8 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    key_t klucz_sem = ftok(".", ID_SEMAFOR);
     key_t klucz_kol = ftok(".", ID_KOLEJKA);
-    if (klucz_sem == -1 || klucz_kol == -1) {
+    if (klucz_kol == -1) {
         perror("ftok");
         return 1;
     }
@@ -104,9 +102,8 @@ int main(int argc, char* argv[]) {
     int shm_id = pamiec_utworz();
     if (shm_id == -1) return 1;
 
-    int sem_id = semget(klucz_sem, LICZBA_SEMAFOROW, IPC_CREAT | IPC_EXCL | 0600);
+    int sem_id = semafory_utworz();
     if (sem_id == -1) {
-        perror("semget");
         pamiec_usun(shm_id);
         return 1;
     }
@@ -134,18 +131,6 @@ int main(int argc, char* argv[]) {
     losuj_flote(stan);
     log_zapisz("Start symulacji: %d aut, %d klientow", stan->liczba_aut, LICZBA_KLIENTOW);
     wypisz_flote(stan);
-
-    union semun arg;
-    unsigned short wartosci[LICZBA_SEMAFOROW];
-    wartosci[SEM_MUTEX] = 1;
-    for (int p = 0; p < LICZBA_PUNKTOW; p++) wartosci[SEM_MIEJSCA + p] = MAKS_OCZEKUJACYCH;
-    arg.array = wartosci;
-    if (semctl(sem_id, 0, SETALL, arg) == -1) {
-        perror("semctl SETALL");
-        pamiec_odlacz(stan);
-        usun_ipc(shm_id, sem_id, kol_id);
-        return 1;
-    }
 
     fflush(stdout);
     pid_t pracownicy[LICZBA_PUNKTOW];

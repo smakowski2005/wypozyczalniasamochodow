@@ -7,32 +7,32 @@
 #include <cstdlib>
 #include <sys/ipc.h>
 #include <sys/msg.h>
-#include <sys/sem.h>
 #include <unistd.h>
 
-static int sem_op(int sem_id, int zmiana) {
-    struct sembuf op = {SEM_MUTEX, static_cast<short>(zmiana), SEM_UNDO};
-    while (semop(sem_id, &op, 1) == -1) {
-        if (errno != EINTR) {
-            perror("semop");
-            return -1;
-        }
-    }
-    return 0;
+static int zablokuj(int sem_id) {
+    if (semafor_p(sem_id, SEM_MUTEX) == 0) return 0;
+    perror("semop");
+    return -1;
+}
+
+static int odblokuj(int sem_id) {
+    if (semafor_v(sem_id, SEM_MUTEX) == 0) return 0;
+    perror("semop");
+    return -1;
 }
 
 static int policz_wolne(const StanWspolny* stan, int sem_id, int punkt, int ile[LICZBA_KLAS]) {
     for (int k = 0; k < LICZBA_KLAS; k++) ile[k] = 0;
-    if (sem_op(sem_id, -1) == -1) return -1;
+    if (zablokuj(sem_id) == -1) return -1;
     for (int i = 0; i < stan->liczba_aut; i++)
         if (stan->auta[i].punkt == punkt && stan->auta[i].stan == AUTO_WOLNE)
             ile[stan->auta[i].klasa]++;
-    return sem_op(sem_id, 1);
+    return odblokuj(sem_id);
 }
 
 static int wypozycz(StanWspolny* stan, int sem_id, int punkt, int klasa, pid_t klient) {
     int id = 0;
-    if (sem_op(sem_id, -1) == -1) return -1;
+    if (zablokuj(sem_id) == -1) return -1;
     for (int i = 0; i < stan->liczba_aut; i++) {
         Auto& a = stan->auta[i];
         if (a.punkt == punkt && a.klasa == klasa && a.stan == AUTO_WOLNE) {
@@ -42,13 +42,13 @@ static int wypozycz(StanWspolny* stan, int sem_id, int punkt, int klasa, pid_t k
             break;
         }
     }
-    if (sem_op(sem_id, 1) == -1) return -1;
+    if (odblokuj(sem_id) == -1) return -1;
     return id;
 }
 
 static int przyjmij_zwrot(StanWspolny* stan, int sem_id, int punkt, int id, pid_t klient) {
     int przyjeto = 0;
-    if (sem_op(sem_id, -1) == -1) return -1;
+    if (zablokuj(sem_id) == -1) return -1;
     if (id >= 1 && id <= stan->liczba_aut) {
         Auto& a = stan->auta[id - 1];
         if (a.stan == AUTO_WYPOZYCZONE && a.klient == klient) {
@@ -58,7 +58,7 @@ static int przyjmij_zwrot(StanWspolny* stan, int sem_id, int punkt, int id, pid_
             przyjeto = 1;
         }
     }
-    if (sem_op(sem_id, 1) == -1) return -1;
+    if (odblokuj(sem_id) == -1) return -1;
     return przyjeto;
 }
 
@@ -83,16 +83,15 @@ int main(int argc, char* argv[]) {
     }
     int punkt = static_cast<int>(nr) - 1;
 
-    key_t klucz_sem = ftok(".", ID_SEMAFOR);
     key_t klucz_kol = ftok(".", ID_KOLEJKA);
-    if (klucz_sem == -1 || klucz_kol == -1) {
+    if (klucz_kol == -1) {
         perror("ftok");
         return 1;
     }
 
     int shm_id = pamiec_pobierz();
     if (shm_id == -1) return 1;
-    int sem_id = semget(klucz_sem, LICZBA_SEMAFOROW, 0);
+    int sem_id = semafory_pobierz();
     if (sem_id == -1) {
         perror("semget");
         return 1;
