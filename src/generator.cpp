@@ -1,3 +1,4 @@
+#include "blad.h"
 #include "common.h"
 #include "log.h"
 
@@ -37,35 +38,15 @@ static void czekaj_ms(int ms) {
     }
 }
 
-int main(int argc, char* argv[]) {
-    if (argc != 2) {
-        fprintf(stderr, "Uzycie: %s <liczba_klientow 1..%d>\n", argv[0], MAKS_KLIENTOW);
-        return 1;
-    }
-    char* reszta;
-    errno = 0;
-    long liczba = strtol(argv[1], &reszta, 10);
-    if (errno != 0 || reszta == argv[1] || *reszta != '\0' || liczba < 1 || liczba > MAKS_KLIENTOW) {
-        fprintf(stderr, "Niepoprawna liczba klientow: '%s' (dozwolone 1..%d)\n", argv[1], MAKS_KLIENTOW);
-        return 1;
-    }
-
-    if (log_otworz() == -1) return 1;
-
+static void generuj_klientow(long liczba) {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = obsluga_sigterm;
     sigemptyset(&sa.sa_mask);
-    if (sigaction(SIGTERM, &sa, nullptr) == -1) {
-        perror("sigaction SIGTERM");
-        return 1;
-    }
+    if (sigaction(SIGTERM, &sa, nullptr) == -1) zglos_blad("sigaction SIGTERM");
     sa.sa_handler = obsluga_sigchld;
     sa.sa_flags = SA_NOCLDSTOP;
-    if (sigaction(SIGCHLD, &sa, nullptr) == -1) {
-        perror("sigaction SIGCHLD");
-        return 1;
-    }
+    if (sigaction(SIGCHLD, &sa, nullptr) == -1) zglos_blad("sigaction SIGCHLD");
 
     srand(time(nullptr) ^ getpid());
 
@@ -90,14 +71,34 @@ int main(int argc, char* argv[]) {
     sigset_t blokada, poprzednia;
     sigemptyset(&blokada);
     sigaddset(&blokada, SIGCHLD);
-    if (sigprocmask(SIG_BLOCK, &blokada, &poprzednia) == -1) {
-        perror("sigprocmask");
-        return 1;
-    }
+    if (sigprocmask(SIG_BLOCK, &blokada, &poprzednia) == -1) zglos_blad("sigprocmask");
     while (zakonczeni < uruchomieni) sigsuspend(&poprzednia);
 
     log_zapisz("Generator: obsluzono %d klientow, bledy: %d", uruchomieni,
            static_cast<int>(bledy));
+}
+
+int main(int argc, char* argv[]) {
+    if (argc != 2) {
+        fprintf(stderr, "Uzycie: %s <liczba_klientow 1..%d>\n", argv[0], MAKS_KLIENTOW);
+        return 1;
+    }
+    char* reszta;
+    errno = 0;
+    long liczba = strtol(argv[1], &reszta, 10);
+    if (errno != 0 || reszta == argv[1] || *reszta != '\0' || liczba < 1 || liczba > MAKS_KLIENTOW) {
+        fprintf(stderr, "Niepoprawna liczba klientow: '%s' (dozwolone 1..%d)\n", argv[1], MAKS_KLIENTOW);
+        return 1;
+    }
+
+    if (log_otworz() == -1) return 1;
+
+    int wynik = 0;
+    try {
+        generuj_klientow(liczba);
+    } catch (const BladSystemowy& blad) {
+        wynik = obsluz_blad(blad);
+    }
     log_zamknij();
-    return 0;
+    return wynik;
 }
