@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <sys/ipc.h>
+#include <sys/msg.h>
 #include <sys/sem.h>
 #include <sys/shm.h>
 
@@ -85,4 +86,34 @@ int semafor_v(int sem_id, int nr) { return zmien_semafor(sem_id, nr, 1); }
 
 void semafory_usun(int sem_id) {
     if (semctl(sem_id, 0, IPC_RMID) == -1) perror("semctl IPC_RMID");
+}
+
+static int otworz_kolejke(int flagi) {
+    key_t klucz = ftok(".", ID_KOLEJKA);
+    if (klucz == -1) return -1;
+    return msgget(klucz, flagi);
+}
+
+int kolejka_utworz() {
+    int kol_id = otworz_kolejke(IPC_CREAT | IPC_EXCL | 0600);
+    if (kol_id == -1) perror("msgget");
+    return kol_id;
+}
+
+int kolejka_pobierz() { return otworz_kolejke(0); }
+
+int kolejka_wyslij(int kol_id, const Komunikat& kom) {
+    while (msgsnd(kol_id, &kom, ROZMIAR_KOMUNIKATU, 0) == -1)
+        if (errno != EINTR) return -1;
+    return 0;
+}
+
+int kolejka_odbierz(int kol_id, long typ, Komunikat* kom) {
+    while (msgrcv(kol_id, kom, ROZMIAR_KOMUNIKATU, typ, 0) == -1)
+        if (errno != EINTR) return -1;
+    return 0;
+}
+
+void kolejka_usun(int kol_id) {
+    if (msgctl(kol_id, IPC_RMID, nullptr) == -1) perror("msgctl IPC_RMID");
 }

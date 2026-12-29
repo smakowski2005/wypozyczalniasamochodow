@@ -8,8 +8,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
-#include <sys/ipc.h>
-#include <sys/msg.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -62,7 +60,7 @@ static void wypisz_flote(const StanWspolny* s) {
 static void usun_ipc(int shm_id, int sem_id, int kol_id) {
     pamiec_usun(shm_id);
     semafory_usun(sem_id);
-    if (kol_id != -1 && msgctl(kol_id, IPC_RMID, nullptr) == -1) perror("msgctl IPC_RMID");
+    kolejka_usun(kol_id);
 }
 
 static void czekaj_na(pid_t pid, const char* kto) {
@@ -93,12 +91,6 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    key_t klucz_kol = ftok(".", ID_KOLEJKA);
-    if (klucz_kol == -1) {
-        perror("ftok");
-        return 1;
-    }
-
     int shm_id = pamiec_utworz();
     if (shm_id == -1) return 1;
 
@@ -108,10 +100,10 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    int kol_id = msgget(klucz_kol, IPC_CREAT | IPC_EXCL | 0600);
+    int kol_id = kolejka_utworz();
     if (kol_id == -1) {
-        perror("msgget");
-        usun_ipc(shm_id, sem_id, -1);
+        semafory_usun(sem_id);
+        pamiec_usun(shm_id);
         return 1;
     }
 
@@ -174,7 +166,7 @@ int main(int argc, char* argv[]) {
         kom.mtype = p + 1;
         kom.rodzaj = KOM_KONIEC;
         kom.nadawca = getpid();
-        if (msgsnd(kol_id, &kom, ROZMIAR_KOMUNIKATU, 0) == -1) perror("msgsnd KONIEC");
+        if (kolejka_wyslij(kol_id, kom) == -1) perror("msgsnd KONIEC");
     }
 
     for (int i = 0; i < uruchomione; i++) czekaj_na(pracownicy[i], "Pracownik");

@@ -2,11 +2,8 @@
 #include "ipc.h"
 #include "log.h"
 
-#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
-#include <sys/ipc.h>
-#include <sys/msg.h>
 #include <unistd.h>
 
 static int zablokuj(int sem_id) {
@@ -62,14 +59,6 @@ static int przyjmij_zwrot(StanWspolny* stan, int sem_id, int punkt, int id, pid_
     return przyjeto;
 }
 
-static void wyslij(int kol_id, const Komunikat& kom) {
-    while (msgsnd(kol_id, &kom, ROZMIAR_KOMUNIKATU, 0) == -1) {
-        if (errno == EINTR) continue;
-        perror("msgsnd");
-        return;
-    }
-}
-
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         fprintf(stderr, "Uzycie: %s <nr_punktu 1..%d>\n", argv[0], LICZBA_PUNKTOW);
@@ -83,12 +72,6 @@ int main(int argc, char* argv[]) {
     }
     int punkt = static_cast<int>(nr) - 1;
 
-    key_t klucz_kol = ftok(".", ID_KOLEJKA);
-    if (klucz_kol == -1) {
-        perror("ftok");
-        return 1;
-    }
-
     int shm_id = pamiec_pobierz();
     if (shm_id == -1) return 1;
     int sem_id = semafory_pobierz();
@@ -97,7 +80,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    int kol_id = msgget(klucz_kol, 0);
+    int kol_id = kolejka_pobierz();
     if (kol_id == -1) {
         perror("msgget");
         return 1;
@@ -122,8 +105,7 @@ int main(int argc, char* argv[]) {
 
     while (true) {
         Komunikat kom;
-        if (msgrcv(kol_id, &kom, ROZMIAR_KOMUNIKATU, punkt + 1, 0) == -1) {
-            if (errno == EINTR) continue;
+        if (kolejka_odbierz(kol_id, punkt + 1, &kom) == -1) {
             perror("msgrcv");
             break;
         }
@@ -147,7 +129,7 @@ int main(int argc, char* argv[]) {
             else
                 log_zapisz("Pracownik W%d: brak auta klasy %s dla klienta %d",
                        punkt + 1, nazwa_klasy(kom.klasa), kom.nadawca);
-            wyslij(kol_id, odp);
+            if (kolejka_wyslij(kol_id, odp) == -1) perror("msgsnd");
         }
         if (kom.rodzaj == KOM_ZWROT) {
             int przyjeto = przyjmij_zwrot(stan, sem_id, punkt, kom.id_auta, kom.nadawca);
@@ -161,7 +143,7 @@ int main(int argc, char* argv[]) {
             odp.id_auta = kom.id_auta;
             log_zapisz("Pracownik W%d: %s auto #%d od klienta %d", punkt + 1,
                    przyjeto ? "przyjeto" : "odrzucono", kom.id_auta, kom.nadawca);
-            wyslij(kol_id, odp);
+            if (kolejka_wyslij(kol_id, odp) == -1) perror("msgsnd");
         }
     }
 
