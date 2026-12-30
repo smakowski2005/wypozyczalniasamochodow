@@ -22,6 +22,45 @@ static bool na_liczbe(const char* tekst, long min, long max, int* wynik) {
     return true;
 }
 
+struct Parametry {
+    int limity[LICZBA_KLAS] = {15, 15, 10, 10, 8, 4};
+    int liczba_klientow = DOMYSLNA_LICZBA_KLIENTOW;
+};
+
+static void wypisz_uzycie(const char* program) {
+    fprintf(stderr, "Uzycie: %s [-n liczba_klientow] [K1 K2 K3 K4 K5 K6]\n", program);
+}
+
+static bool wczytaj_parametry(int argc, char* argv[], Parametry* param) {
+    int opcja;
+    while ((opcja = getopt(argc, argv, "n:")) != -1) {
+        if (opcja != 'n') {
+            wypisz_uzycie(argv[0]);
+            return false;
+        }
+        if (!na_liczbe(optarg, 1, MAKS_KLIENTOW, &param->liczba_klientow)) {
+            fprintf(stderr, "Niepoprawna liczba klientow: '%s' (dozwolone 1..%d)\n", optarg,
+                    MAKS_KLIENTOW);
+            return false;
+        }
+    }
+
+    int ile_limitow = argc - optind;
+    if (ile_limitow != 0 && ile_limitow != LICZBA_KLAS) {
+        wypisz_uzycie(argv[0]);
+        return false;
+    }
+    const int maks = LICZBA_PUNKTOW * MAKS_AUT_KLASY_W_PUNKCIE;
+    for (int k = 0; k < ile_limitow; k++) {
+        const char* tekst = argv[optind + k];
+        if (!na_liczbe(tekst, 0, maks, &param->limity[k])) {
+            fprintf(stderr, "Niepoprawny limit K%d: '%s' (dozwolone 0..%d)\n", k + 1, tekst, maks);
+            return false;
+        }
+    }
+    return true;
+}
+
 static void losuj_flote(StanWspolny* s) {
     s->liczba_aut = 0;
     for (int k = 0; k < LICZBA_KLAS; k++) {
@@ -92,21 +131,8 @@ static void czekaj_na(pid_t pid, const char* kto) {
 }
 
 int main(int argc, char* argv[]) {
-    int limity[LICZBA_KLAS] = {15, 15, 10, 10, 8, 4};
-
-    if (argc != 1 && argc != 1 + LICZBA_KLAS) {
-        fprintf(stderr, "Uzycie: %s [K1 K2 K3 K4 K5 K6]\n", argv[0]);
-        return 1;
-    }
-    if (argc == 1 + LICZBA_KLAS) {
-        for (int k = 0; k < LICZBA_KLAS; k++) {
-            if (!na_liczbe(argv[k + 1], 0, LICZBA_PUNKTOW * MAKS_AUT_KLASY_W_PUNKCIE, &limity[k])) {
-                fprintf(stderr, "Niepoprawny limit K%d: '%s' (dozwolone 0..%d)\n", k + 1,
-                        argv[k + 1], LICZBA_PUNKTOW * MAKS_AUT_KLASY_W_PUNKCIE);
-                return 1;
-            }
-        }
-    }
+    Parametry param;
+    if (!wczytaj_parametry(argc, argv, &param)) return 1;
 
     Zasoby zasoby;
     try {
@@ -123,9 +149,10 @@ int main(int argc, char* argv[]) {
 
     StanWspolny* stan = zasoby.stan;
     srand(time(nullptr));
-    memcpy(stan->limity, limity, sizeof limity);
+    memcpy(stan->limity, param.limity, sizeof param.limity);
     losuj_flote(stan);
-    log_zapisz("Start symulacji: %d aut, %d klientow", stan->liczba_aut, LICZBA_KLIENTOW);
+    log_zapisz("Start symulacji: %d aut, %d klientow", stan->liczba_aut,
+               param.liczba_klientow);
     wypisz_flote(stan);
 
     fflush(stdout);
@@ -151,7 +178,7 @@ int main(int argc, char* argv[]) {
     if (generator == -1) perror("fork");
     if (generator == 0) {
         char liczba[12];
-        snprintf(liczba, sizeof liczba, "%d", LICZBA_KLIENTOW);
+        snprintf(liczba, sizeof liczba, "%d", param.liczba_klientow);
         execl("./generator", "generator", liczba, static_cast<char*>(nullptr));
         perror("execl ./generator");
         _exit(1);
