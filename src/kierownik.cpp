@@ -1,3 +1,4 @@
+#include "blad.h"
 #include "common.h"
 #include "ipc.h"
 #include "log.h"
@@ -57,10 +58,26 @@ static void wypisz_flote(const StanWspolny* s) {
     }
 }
 
-static void usun_ipc(int shm_id, int sem_id, int kol_id) {
-    pamiec_usun(shm_id);
-    semafory_usun(sem_id);
-    kolejka_usun(kol_id);
+struct Zasoby {
+    int shm_id = -1;
+    int sem_id = -1;
+    int kol_id = -1;
+    StanWspolny* stan = nullptr;
+};
+
+static void utworz_ipc(Zasoby& z) {
+    z.shm_id = pamiec_utworz();
+    z.sem_id = semafory_utworz();
+    z.kol_id = kolejka_utworz();
+    z.stan = pamiec_dolacz(z.shm_id);
+}
+
+static void usun_ipc(Zasoby& z) {
+    if (z.stan != nullptr) pamiec_odlacz(z.stan);
+    if (z.kol_id != -1) kolejka_usun(z.kol_id);
+    if (z.sem_id != -1) semafory_usun(z.sem_id);
+    if (z.shm_id != -1) pamiec_usun(z.shm_id);
+    z = Zasoby();
 }
 
 static void czekaj_na(pid_t pid, const char* kto) {
@@ -91,33 +108,20 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    int shm_id = pamiec_utworz();
-    if (shm_id == -1) return 1;
-
-    int sem_id = semafory_utworz();
-    if (sem_id == -1) {
-        pamiec_usun(shm_id);
-        return 1;
-    }
-
-    int kol_id = kolejka_utworz();
-    if (kol_id == -1) {
-        semafory_usun(sem_id);
-        pamiec_usun(shm_id);
-        return 1;
+    Zasoby zasoby;
+    try {
+        utworz_ipc(zasoby);
+    } catch (const BladSystemowy& blad) {
+        usun_ipc(zasoby);
+        return obsluz_blad(blad);
     }
 
     if (log_utworz() == -1) {
-        usun_ipc(shm_id, sem_id, kol_id);
+        usun_ipc(zasoby);
         return 1;
     }
 
-    StanWspolny* stan = pamiec_dolacz(shm_id);
-    if (stan == nullptr) {
-        usun_ipc(shm_id, sem_id, kol_id);
-        return 1;
-    }
-
+    StanWspolny* stan = zasoby.stan;
     srand(time(nullptr));
     memcpy(stan->limity, limity, sizeof limity);
     losuj_flote(stan);
@@ -166,7 +170,11 @@ int main(int argc, char* argv[]) {
         kom.mtype = p + 1;
         kom.rodzaj = KOM_KONIEC;
         kom.nadawca = getpid();
-        if (kolejka_wyslij(kol_id, kom) == -1) perror("msgsnd KONIEC");
+        try {
+            kolejka_wyslij(zasoby.kol_id, kom);
+        } catch (const BladSystemowy& blad) {
+            obsluz_blad(blad);
+        }
     }
 
     for (int i = 0; i < uruchomione; i++) czekaj_na(pracownicy[i], "Pracownik");
@@ -176,8 +184,7 @@ int main(int argc, char* argv[]) {
         if (stan->auta[i].stan == AUTO_WYPOZYCZONE) wypozyczone++;
     int wszystkie = stan->liczba_aut;
 
-    pamiec_odlacz(stan);
-    usun_ipc(shm_id, sem_id, kol_id);
+    usun_ipc(zasoby);
 
     if (generator != -1) czekaj_na(generator, "Generator");
     log_zapisz("Koniec symulacji, wypozyczone auta: %d z %d", wypozyczone, wszystkie);

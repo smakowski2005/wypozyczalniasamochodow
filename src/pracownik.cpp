@@ -1,3 +1,4 @@
+#include "blad.h"
 #include "common.h"
 #include "ipc.h"
 #include "log.h"
@@ -6,30 +7,18 @@
 #include <cstdlib>
 #include <unistd.h>
 
-static int zablokuj(int sem_id) {
-    if (semafor_p(sem_id, SEM_MUTEX) == 0) return 0;
-    perror("semop");
-    return -1;
-}
-
-static int odblokuj(int sem_id) {
-    if (semafor_v(sem_id, SEM_MUTEX) == 0) return 0;
-    perror("semop");
-    return -1;
-}
-
-static int policz_wolne(const StanWspolny* stan, int sem_id, int punkt, int ile[LICZBA_KLAS]) {
+static void policz_wolne(const StanWspolny* stan, int sem_id, int punkt, int ile[LICZBA_KLAS]) {
     for (int k = 0; k < LICZBA_KLAS; k++) ile[k] = 0;
-    if (zablokuj(sem_id) == -1) return -1;
+    semafor_p(sem_id, SEM_MUTEX);
     for (int i = 0; i < stan->liczba_aut; i++)
         if (stan->auta[i].punkt == punkt && stan->auta[i].stan == AUTO_WOLNE)
             ile[stan->auta[i].klasa]++;
-    return odblokuj(sem_id);
+    semafor_v(sem_id, SEM_MUTEX);
 }
 
 static int wypozycz(StanWspolny* stan, int sem_id, int punkt, int klasa, pid_t klient) {
     int id = 0;
-    if (zablokuj(sem_id) == -1) return -1;
+    semafor_p(sem_id, SEM_MUTEX);
     for (int i = 0; i < stan->liczba_aut; i++) {
         Auto& a = stan->auta[i];
         if (a.punkt == punkt && a.klasa == klasa && a.stan == AUTO_WOLNE) {
@@ -39,13 +28,13 @@ static int wypozycz(StanWspolny* stan, int sem_id, int punkt, int klasa, pid_t k
             break;
         }
     }
-    if (odblokuj(sem_id) == -1) return -1;
+    semafor_v(sem_id, SEM_MUTEX);
     return id;
 }
 
 static int przyjmij_zwrot(StanWspolny* stan, int sem_id, int punkt, int id, pid_t klient) {
     int przyjeto = 0;
-    if (zablokuj(sem_id) == -1) return -1;
+    semafor_p(sem_id, SEM_MUTEX);
     if (id >= 1 && id <= stan->liczba_aut) {
         Auto& a = stan->auta[id - 1];
         if (a.stan == AUTO_WYPOZYCZONE && a.klient == klient) {
@@ -55,8 +44,54 @@ static int przyjmij_zwrot(StanWspolny* stan, int sem_id, int punkt, int id, pid_
             przyjeto = 1;
         }
     }
-    if (odblokuj(sem_id) == -1) return -1;
+    semafor_v(sem_id, SEM_MUTEX);
     return przyjeto;
+}
+
+static void obsluguj_klientow(StanWspolny* stan, int sem_id, int kol_id, int punkt) {
+    int ile[LICZBA_KLAS];
+    policz_wolne(stan, sem_id, punkt, ile);
+    log_zapisz("Pracownik W%d: A=%d B=%d C=%d D=%d SUV=%d VAN=%d", punkt + 1,
+           ile[KLASA_A], ile[KLASA_B], ile[KLASA_C], ile[KLASA_D], ile[KLASA_SUV], ile[KLASA_VAN]);
+
+    while (true) {
+        Komunikat kom;
+        kolejka_odbierz(kol_id, punkt + 1, &kom);
+        if (kom.rodzaj == KOM_KONIEC) {
+            log_zapisz("Pracownik W%d konczy prace", punkt + 1);
+            break;
+        }
+        if (kom.rodzaj == KOM_PROSBA) {
+            int id = wypozycz(stan, sem_id, punkt, kom.klasa, kom.nadawca);
+
+            Komunikat odp = {};
+            odp.mtype = kom.nadawca;
+            odp.rodzaj = id > 0 ? KOM_WYDANO_AUTO : KOM_BRAK_AUTA;
+            odp.nadawca = getpid();
+            odp.klasa = kom.klasa;
+            odp.id_auta = id;
+            if (id > 0)
+                log_zapisz("Pracownik W%d: wydano auto #%d klasy %s klientowi %d",
+                       punkt + 1, id, nazwa_klasy(kom.klasa), kom.nadawca);
+            else
+                log_zapisz("Pracownik W%d: brak auta klasy %s dla klienta %d",
+                       punkt + 1, nazwa_klasy(kom.klasa), kom.nadawca);
+            kolejka_wyslij(kol_id, odp);
+        }
+        if (kom.rodzaj == KOM_ZWROT) {
+            int przyjeto = przyjmij_zwrot(stan, sem_id, punkt, kom.id_auta, kom.nadawca);
+
+            Komunikat odp = {};
+            odp.mtype = kom.nadawca;
+            odp.rodzaj = przyjeto ? KOM_ZWROT_OK : KOM_ZWROT_BLAD;
+            odp.nadawca = getpid();
+            odp.klasa = kom.klasa;
+            odp.id_auta = kom.id_auta;
+            log_zapisz("Pracownik W%d: %s auto #%d od klienta %d", punkt + 1,
+                   przyjeto ? "przyjeto" : "odrzucono", kom.id_auta, kom.nadawca);
+            kolejka_wyslij(kol_id, odp);
+        }
+    }
 }
 
 int main(int argc, char* argv[]) {
@@ -72,82 +107,20 @@ int main(int argc, char* argv[]) {
     }
     int punkt = static_cast<int>(nr) - 1;
 
-    int shm_id = pamiec_pobierz();
-    if (shm_id == -1) return 1;
-    int sem_id = semafory_pobierz();
-    if (sem_id == -1) {
-        perror("semget");
-        return 1;
+    if (log_otworz() == -1) return 1;
+
+    int wynik = 0;
+    StanWspolny* stan = nullptr;
+    try {
+        stan = pamiec_dolacz(pamiec_pobierz());
+        int sem_id = semafory_pobierz();
+        int kol_id = kolejka_pobierz();
+        obsluguj_klientow(stan, sem_id, kol_id, punkt);
+    } catch (const BladSystemowy& blad) {
+        wynik = obsluz_blad(blad);
     }
 
-    int kol_id = kolejka_pobierz();
-    if (kol_id == -1) {
-        perror("msgget");
-        return 1;
-    }
-
-    StanWspolny* stan = pamiec_dolacz(shm_id);
-    if (stan == nullptr) return 1;
-
-    if (log_otworz() == -1) {
-        pamiec_odlacz(stan);
-        return 1;
-    }
-
-    int ile[LICZBA_KLAS];
-    if (policz_wolne(stan, sem_id, punkt, ile) == -1) {
-        pamiec_odlacz(stan);
-        return 1;
-    }
-
-    log_zapisz("Pracownik W%d: A=%d B=%d C=%d D=%d SUV=%d VAN=%d", punkt + 1,
-           ile[KLASA_A], ile[KLASA_B], ile[KLASA_C], ile[KLASA_D], ile[KLASA_SUV], ile[KLASA_VAN]);
-
-    while (true) {
-        Komunikat kom;
-        if (kolejka_odbierz(kol_id, punkt + 1, &kom) == -1) {
-            perror("msgrcv");
-            break;
-        }
-        if (kom.rodzaj == KOM_KONIEC) {
-            log_zapisz("Pracownik W%d konczy prace", punkt + 1);
-            break;
-        }
-        if (kom.rodzaj == KOM_PROSBA) {
-            int id = wypozycz(stan, sem_id, punkt, kom.klasa, kom.nadawca);
-            if (id == -1) break;
-
-            Komunikat odp = {};
-            odp.mtype = kom.nadawca;
-            odp.rodzaj = id > 0 ? KOM_WYDANO_AUTO : KOM_BRAK_AUTA;
-            odp.nadawca = getpid();
-            odp.klasa = kom.klasa;
-            odp.id_auta = id;
-            if (id > 0)
-                log_zapisz("Pracownik W%d: wydano auto #%d klasy %s klientowi %d",
-                       punkt + 1, id, nazwa_klasy(kom.klasa), kom.nadawca);
-            else
-                log_zapisz("Pracownik W%d: brak auta klasy %s dla klienta %d",
-                       punkt + 1, nazwa_klasy(kom.klasa), kom.nadawca);
-            if (kolejka_wyslij(kol_id, odp) == -1) perror("msgsnd");
-        }
-        if (kom.rodzaj == KOM_ZWROT) {
-            int przyjeto = przyjmij_zwrot(stan, sem_id, punkt, kom.id_auta, kom.nadawca);
-            if (przyjeto == -1) break;
-
-            Komunikat odp = {};
-            odp.mtype = kom.nadawca;
-            odp.rodzaj = przyjeto ? KOM_ZWROT_OK : KOM_ZWROT_BLAD;
-            odp.nadawca = getpid();
-            odp.klasa = kom.klasa;
-            odp.id_auta = kom.id_auta;
-            log_zapisz("Pracownik W%d: %s auto #%d od klienta %d", punkt + 1,
-                   przyjeto ? "przyjeto" : "odrzucono", kom.id_auta, kom.nadawca);
-            if (kolejka_wyslij(kol_id, odp) == -1) perror("msgsnd");
-        }
-    }
-
-    pamiec_odlacz(stan);
+    if (stan != nullptr) pamiec_odlacz(stan);
     log_zamknij();
-    return 0;
+    return wynik;
 }

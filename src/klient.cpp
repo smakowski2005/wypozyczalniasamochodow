@@ -1,3 +1,4 @@
+#include "blad.h"
 #include "common.h"
 #include "ipc.h"
 #include "log.h"
@@ -8,45 +9,29 @@
 #include <ctime>
 #include <unistd.h>
 
-static void zakoncz_po_bledzie(const char* funkcja) {
-    if (errno == EIDRM || errno == EINVAL) {
-        log_zapisz("Klient odchodzi, wypozyczalnia zamknieta");
-        exit(0);
-    }
-    perror(funkcja);
-    exit(1);
+static bool czy_zamknieta(const BladSystemowy& blad) {
+    return blad.kod() == ENOENT || blad.kod() == EIDRM || blad.kod() == EINVAL;
 }
 
-static Komunikat zapytaj(int kol_id, int sem_id, int punkt, Komunikat kom) {
-    if (semafor_p(sem_id, SEM_MIEJSCA + punkt) == -1) zakoncz_po_bledzie("semop");
-
-    if (kolejka_wyslij(kol_id, kom) == -1) zakoncz_po_bledzie("msgsnd");
-
+static Komunikat zapytaj(int kol_id, int sem_id, int punkt, const Komunikat& kom) {
     Komunikat odp;
-    if (kolejka_odbierz(kol_id, getpid(), &odp) == -1) zakoncz_po_bledzie("msgrcv");
-
-    if (semafor_v(sem_id, SEM_MIEJSCA + punkt) == -1 && errno != EIDRM && errno != EINVAL)
-        perror("semop");
+    semafor_p(sem_id, SEM_MIEJSCA + punkt);
+    kolejka_wyslij(kol_id, kom);
+    kolejka_odbierz(kol_id, getpid(), &odp);
+    try {
+        semafor_v(sem_id, SEM_MIEJSCA + punkt);
+    } catch (const BladSystemowy& blad) {
+        if (!czy_zamknieta(blad)) throw;
+    }
     return odp;
 }
 
-int main() {
-    srand(time(nullptr) ^ (getpid() << 8));
+static int obsluz_wizyte() {
     int punkt = rand() % LICZBA_PUNKTOW;
     int klasa = rand() % LICZBA_KLAS;
 
-    if (log_otworz() == -1) return 1;
-
     int sem_id = semafory_pobierz();
-    int kol_id = sem_id == -1 ? -1 : kolejka_pobierz();
-    if (kol_id == -1) {
-        if (errno == ENOENT) {
-            log_zapisz("Klient odchodzi, wypozyczalnia zamknieta");
-            return 0;
-        }
-        perror(sem_id == -1 ? "semget" : "msgget");
-        return 1;
-    }
+    int kol_id = kolejka_pobierz();
 
     log_zapisz("Klient przychodzi do W%d, chce auto klasy %s", punkt + 1,
            nazwa_klasy(klasa));
@@ -79,6 +64,22 @@ int main() {
         return 1;
     }
     log_zapisz("Klient: oddal auto #%d w W%d", kom.id_auta, punkt + 1);
-    log_zamknij();
     return 0;
+}
+
+int main() {
+    if (log_otworz() == -1) return 1;
+    srand(time(nullptr) ^ (getpid() << 8));
+
+    int wynik = 0;
+    try {
+        wynik = obsluz_wizyte();
+    } catch (const BladSystemowy& blad) {
+        if (czy_zamknieta(blad))
+            log_zapisz("Klient odchodzi, wypozyczalnia zamknieta");
+        else
+            wynik = obsluz_blad(blad);
+    }
+    log_zamknij();
+    return wynik;
 }
