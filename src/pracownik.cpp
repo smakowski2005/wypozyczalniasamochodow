@@ -2,9 +2,9 @@
 #include "common.h"
 #include "ipc.h"
 #include "log.h"
+#include "parametry.h"
 
 #include <cstdio>
-#include <cstdlib>
 #include <unistd.h>
 
 static void policz_wolne(const StanWspolny* stan, int sem_id, int punkt, int ile[LICZBA_KLAS]) {
@@ -95,17 +95,12 @@ static void obsluguj_klientow(StanWspolny* stan, int sem_id, int kol_id, int pun
 }
 
 int main(int argc, char* argv[]) {
-    if (argc != 2) {
+    int nr;
+    if (argc != 2 || !na_liczbe(argv[1], 1, LICZBA_PUNKTOW, &nr)) {
         fprintf(stderr, "Uzycie: %s <nr_punktu 1..%d>\n", argv[0], LICZBA_PUNKTOW);
         return 1;
     }
-    char* koniec;
-    long nr = strtol(argv[1], &koniec, 10);
-    if (koniec == argv[1] || *koniec != '\0' || nr < 1 || nr > LICZBA_PUNKTOW) {
-        fprintf(stderr, "Niepoprawny numer punktu: '%s'\n", argv[1]);
-        return 1;
-    }
-    int punkt = static_cast<int>(nr) - 1;
+    int punkt = nr - 1;
 
     if (log_otworz() == -1) return 1;
 

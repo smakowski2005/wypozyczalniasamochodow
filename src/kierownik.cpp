@@ -2,6 +2,7 @@
 #include "common.h"
 #include "ipc.h"
 #include "log.h"
+#include "parametry.h"
 
 #include <cerrno>
 #include <csignal>
@@ -12,36 +13,37 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-static bool na_liczbe(const char* tekst, long min, long max, int* wynik) {
-    char* koniec;
-    errno = 0;
-    long w = strtol(tekst, &koniec, 10);
-    if (errno != 0 || koniec == tekst || *koniec != '\0' || w < min || w > max)
-        return false;
-    *wynik = static_cast<int>(w);
-    return true;
-}
-
 struct Parametry {
     int limity[LICZBA_KLAS] = {15, 15, 10, 10, 8, 4};
     int liczba_klientow = DOMYSLNA_LICZBA_KLIENTOW;
+    int czas_s = DOMYSLNY_CZAS_S;
 };
 
 static void wypisz_uzycie(const char* program) {
-    fprintf(stderr, "Uzycie: %s [-n liczba_klientow] [K1 K2 K3 K4 K5 K6]\n", program);
+    fprintf(stderr, "Uzycie: %s [-n liczba_klientow] [-t czas_s] [K1 K2 K3 K4 K5 K6]\n", program);
 }
 
 static bool wczytaj_parametry(int argc, char* argv[], Parametry* param) {
     int opcja;
-    while ((opcja = getopt(argc, argv, "n:")) != -1) {
-        if (opcja != 'n') {
-            wypisz_uzycie(argv[0]);
-            return false;
-        }
-        if (!na_liczbe(optarg, 1, MAKS_KLIENTOW, &param->liczba_klientow)) {
-            fprintf(stderr, "Niepoprawna liczba klientow: '%s' (dozwolone 1..%d)\n", optarg,
-                    MAKS_KLIENTOW);
-            return false;
+    while ((opcja = getopt(argc, argv, "n:t:")) != -1) {
+        switch (opcja) {
+            case 'n':
+                if (!na_liczbe(optarg, 1, MAKS_KLIENTOW, &param->liczba_klientow)) {
+                    fprintf(stderr, "Niepoprawna liczba klientow: '%s' (dozwolone 1..%d)\n", optarg,
+                            MAKS_KLIENTOW);
+                    return false;
+                }
+                break;
+            case 't':
+                if (!na_liczbe(optarg, MIN_CZAS_S, MAKS_CZAS_S, &param->czas_s)) {
+                    fprintf(stderr, "Niepoprawny czas symulacji: '%s' (dozwolone %d..%d s)\n",
+                            optarg, MIN_CZAS_S, MAKS_CZAS_S);
+                    return false;
+                }
+                break;
+            default:
+                wypisz_uzycie(argv[0]);
+                return false;
         }
     }
 
@@ -151,8 +153,8 @@ int main(int argc, char* argv[]) {
     srand(time(nullptr));
     memcpy(stan->limity, param.limity, sizeof param.limity);
     losuj_flote(stan);
-    log_zapisz("Start symulacji: %d aut, %d klientow", stan->liczba_aut,
-               param.liczba_klientow);
+    log_zapisz("Start symulacji: %d aut, %d klientow, czas %d s", stan->liczba_aut,
+               param.liczba_klientow, param.czas_s);
     wypisz_flote(stan);
 
     fflush(stdout);
@@ -178,8 +180,10 @@ int main(int argc, char* argv[]) {
     if (generator == -1) perror("fork");
     if (generator == 0) {
         char liczba[12];
+        char czas[12];
         snprintf(liczba, sizeof liczba, "%d", param.liczba_klientow);
-        execl("./generator", "generator", liczba, static_cast<char*>(nullptr));
+        snprintf(czas, sizeof czas, "%d", param.czas_s);
+        execl("./generator", "generator", liczba, czas, static_cast<char*>(nullptr));
         perror("execl ./generator");
         _exit(1);
     }

@@ -1,6 +1,7 @@
 #include "blad.h"
 #include "common.h"
 #include "log.h"
+#include "parametry.h"
 
 #include <cerrno>
 #include <csignal>
@@ -27,10 +28,10 @@ static void obsluga_sigchld(int) {
     errno = stary_errno;
 }
 
-static void czekaj_ms(int ms) {
+static void czekaj(double sekundy) {
     struct timespec ts;
-    ts.tv_sec = ms / 1000;
-    ts.tv_nsec = (ms % 1000) * 1000000L;
+    ts.tv_sec = static_cast<time_t>(sekundy);
+    ts.tv_nsec = static_cast<long>((sekundy - ts.tv_sec) * 1e9);
     while (!koniec && nanosleep(&ts, &ts) == -1) {
         if (errno == EINTR) continue;
         perror("nanosleep");
@@ -38,7 +39,7 @@ static void czekaj_ms(int ms) {
     }
 }
 
-static void generuj_klientow(long liczba) {
+static void generuj_klientow(int liczba, int czas_s) {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = obsluga_sigterm;
@@ -50,8 +51,9 @@ static void generuj_klientow(long liczba) {
 
     srand(time(nullptr) ^ getpid());
 
-    log_zapisz("Generator: start, %ld klientow", liczba);
+    log_zapisz("Generator: start, %d klientow w %d s", liczba, czas_s);
 
+    const double maks_odstep = 2.0 * czas_s / liczba;
     int uruchomieni = 0;
     while (uruchomieni < liczba && !koniec) {
         pid_t pid = fork();
@@ -65,7 +67,7 @@ static void generuj_klientow(long liczba) {
             _exit(1);
         }
         uruchomieni++;
-        czekaj_ms(rand() % (MAKS_ODSTEP_MS + 1));
+        if (uruchomieni < liczba) czekaj(maks_odstep * rand() / RAND_MAX);
     }
 
     sigset_t blokada, poprzednia;
@@ -79,15 +81,12 @@ static void generuj_klientow(long liczba) {
 }
 
 int main(int argc, char* argv[]) {
-    if (argc != 2) {
-        fprintf(stderr, "Uzycie: %s <liczba_klientow 1..%d>\n", argv[0], MAKS_KLIENTOW);
-        return 1;
-    }
-    char* reszta;
-    errno = 0;
-    long liczba = strtol(argv[1], &reszta, 10);
-    if (errno != 0 || reszta == argv[1] || *reszta != '\0' || liczba < 1 || liczba > MAKS_KLIENTOW) {
-        fprintf(stderr, "Niepoprawna liczba klientow: '%s' (dozwolone 1..%d)\n", argv[1], MAKS_KLIENTOW);
+    int liczba;
+    int czas_s;
+    if (argc != 3 || !na_liczbe(argv[1], 1, MAKS_KLIENTOW, &liczba) ||
+        !na_liczbe(argv[2], MIN_CZAS_S, MAKS_CZAS_S, &czas_s)) {
+        fprintf(stderr, "Uzycie: %s <liczba_klientow 1..%d> <czas_s %d..%d>\n", argv[0],
+                MAKS_KLIENTOW, MIN_CZAS_S, MAKS_CZAS_S);
         return 1;
     }
 
@@ -95,7 +94,7 @@ int main(int argc, char* argv[]) {
 
     int wynik = 0;
     try {
-        generuj_klientow(liczba);
+        generuj_klientow(liczba, czas_s);
     } catch (const BladSystemowy& blad) {
         wynik = obsluz_blad(blad);
     }
