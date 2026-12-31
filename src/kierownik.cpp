@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -61,6 +62,26 @@ static bool wczytaj_parametry(int argc, char* argv[], Parametry* param) {
         }
     }
     return true;
+}
+
+static bool sprawdz_limit_procesow(int liczba_klientow) {
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_NPROC, &limit) == -1) {
+        perror("getrlimit");
+        return false;
+    }
+    if (limit.rlim_cur == RLIM_INFINITY) return true;
+
+    const rlim_t stale_procesy = 2 + LICZBA_PUNKTOW;
+    const rlim_t potrzebne = stale_procesy + liczba_klientow;
+    if (potrzebne <= limit.rlim_cur) return true;
+
+    fprintf(stderr, "Za duzo klientow: potrzeba do %lu procesow, a limit uzytkownika to %lu\n",
+            static_cast<unsigned long>(potrzebne), static_cast<unsigned long>(limit.rlim_cur));
+    if (limit.rlim_cur > stale_procesy)
+        fprintf(stderr, "Najwieksza dozwolona liczba klientow: %lu\n",
+                static_cast<unsigned long>(limit.rlim_cur - stale_procesy));
+    return false;
 }
 
 static void losuj_flote(StanWspolny* s) {
@@ -135,6 +156,7 @@ static void czekaj_na(pid_t pid, const char* kto) {
 int main(int argc, char* argv[]) {
     Parametry param;
     if (!wczytaj_parametry(argc, argv, &param)) return 1;
+    if (!sprawdz_limit_procesow(param.liczba_klientow)) return 1;
 
     Zasoby zasoby;
     try {
