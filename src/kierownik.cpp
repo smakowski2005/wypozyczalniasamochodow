@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <poll.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -153,6 +154,36 @@ static void czekaj_na(pid_t pid, const char* kto) {
         fprintf(stderr, "%s PID %d zakonczyl sie bledem (%d)\n", kto, pid, WEXITSTATUS(status));
 }
 
+static long teraz_ms() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000;
+}
+
+static bool czekaj_na_koniec(int czas_s) {
+    const long koniec = teraz_ms() + czas_s * 1000L;
+    struct pollfd wejscie = {STDIN_FILENO, POLLIN, 0};
+
+    while (true) {
+        long zostalo = koniec - teraz_ms();
+        if (zostalo <= 0) return false;
+
+        int wynik = poll(&wejscie, 1, static_cast<int>(zostalo));
+        if (wynik == -1) {
+            if (errno == EINTR) continue;
+            perror("poll");
+            return true;
+        }
+        if (wynik == 0) return false;
+
+        char bufor[64];
+        ssize_t n = read(STDIN_FILENO, bufor, sizeof bufor);
+        if (n > 0 && memchr(bufor, '\n', n) != nullptr) return true;
+        if (n == -1 && errno == EINTR) continue;
+        if (n <= 0) wejscie.fd = -1;
+    }
+}
+
 int main(int argc, char* argv[]) {
     Parametry param;
     if (!wczytaj_parametry(argc, argv, &param)) return 1;
@@ -210,11 +241,12 @@ int main(int argc, char* argv[]) {
         _exit(1);
     }
 
-    printf("Wcisnij Enter, aby zakonczyc symulacje\n");
+    printf("Symulacja potrwa %d s, Enter konczy ja wczesniej\n", param.czas_s);
     fflush(stdout);
-    int znak;
-    while ((znak = getchar()) != '\n' && znak != EOF) {
-    }
+    if (czekaj_na_koniec(param.czas_s))
+        log_zapisz("Kierownik: zakonczenie na zadanie");
+    else
+        log_zapisz("Kierownik: minal czas symulacji");
 
     if (generator != -1 && kill(generator, SIGTERM) == -1) perror("kill generator");
 
