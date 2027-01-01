@@ -143,15 +143,62 @@ static void usun_ipc(Zasoby& z) {
     z = Zasoby();
 }
 
-static void czekaj_na(pid_t pid, const char* kto) {
-    int status;
-    while (waitpid(pid, &status, 0) == -1) {
-        if (errno == EINTR) continue;
-        perror("waitpid");
-        return;
-    }
-    if (WIFEXITED(status) && WEXITSTATUS(status) != 0)
+static void sprawdz_wynik(pid_t pid, int status, const char* kto) {
+    if (WIFSIGNALED(status))
+        fprintf(stderr, "%s PID %d zabity sygnalem %d\n", kto, pid, WTERMSIG(status));
+    else if (WEXITSTATUS(status) != 0)
         fprintf(stderr, "%s PID %d zakonczyl sie bledem (%d)\n", kto, pid, WEXITSTATUS(status));
+}
+
+static void czekaj_na_klientow(Zasoby& z, pid_t generator, pid_t pracownicy[LICZBA_PUNKTOW]) {
+    while (true) {
+        int status;
+        pid_t pid = waitpid(-1, &status, 0);
+        if (pid == -1) {
+            if (errno == EINTR) continue;
+            perror("waitpid");
+            return;
+        }
+        if (pid == generator) {
+            if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGTERM)
+                sprawdz_wynik(pid, status, "Generator");
+            return;
+        }
+
+        for (int p = 0; p < LICZBA_PUNKTOW; p++)
+            if (pracownicy[p] == pid) pracownicy[p] = -1;
+        sprawdz_wynik(pid, status, "Pracownik");
+        if (z.kol_id != -1) {
+            log_zapisz("Kierownik: pracownik %d przerwal prace, zamykam wypozyczalnie", pid);
+            kolejka_usun(z.kol_id);
+            z.kol_id = -1;
+        }
+    }
+}
+
+static void zakoncz_pracownikow(const Zasoby& z, const pid_t pracownicy[LICZBA_PUNKTOW]) {
+    for (int p = 0; p < LICZBA_PUNKTOW; p++) {
+        if (pracownicy[p] == -1 || z.kol_id == -1) continue;
+        Komunikat kom = {};
+        kom.mtype = p + 1;
+        kom.rodzaj = KOM_KONIEC;
+        kom.nadawca = getpid();
+        try {
+            kolejka_wyslij(z.kol_id, kom);
+        } catch (const BladSystemowy& blad) {
+            obsluz_blad(blad);
+        }
+    }
+    for (int p = 0; p < LICZBA_PUNKTOW; p++) {
+        if (pracownicy[p] == -1) continue;
+        int status;
+        while (waitpid(pracownicy[p], &status, 0) == -1) {
+            if (errno == EINTR) continue;
+            perror("waitpid");
+            return;
+        }
+        sprawdz_wynik(pracownicy[p], status, "Pracownik");
+    }
 }
 
 static long teraz_ms() {
@@ -211,12 +258,13 @@ int main(int argc, char* argv[]) {
     wypisz_flote(stan);
 
     fflush(stdout);
-    pid_t pracownicy[LICZBA_PUNKTOW];
-    int uruchomione = 0;
+    pid_t pracownicy[LICZBA_PUNKTOW] = {-1, -1, -1, -1, -1};
+    bool komplet = true;
     for (int p = 0; p < LICZBA_PUNKTOW; p++) {
         pid_t pid = fork();
         if (pid == -1) {
             perror("fork");
+            komplet = false;
             break;
         }
         if (pid == 0) {
@@ -226,11 +274,11 @@ int main(int argc, char* argv[]) {
             perror("execl ./pracownik");
             _exit(1);
         }
-        pracownicy[uruchomione++] = pid;
+        pracownicy[p] = pid;
     }
 
-    pid_t generator = fork();
-    if (generator == -1) perror("fork");
+    pid_t generator = komplet ? fork() : -1;
+    if (komplet && generator == -1) perror("fork");
     if (generator == 0) {
         char liczba[12];
         char czas[12];
@@ -241,28 +289,18 @@ int main(int argc, char* argv[]) {
         _exit(1);
     }
 
-    printf("Symulacja potrwa %d s, Enter konczy ja wczesniej\n", param.czas_s);
-    fflush(stdout);
-    if (czekaj_na_koniec(param.czas_s))
-        log_zapisz("Kierownik: zakonczenie na zadanie");
-    else
-        log_zapisz("Kierownik: minal czas symulacji");
+    if (generator != -1) {
+        printf("Symulacja potrwa %d s, Enter konczy ja wczesniej\n", param.czas_s);
+        fflush(stdout);
+        if (czekaj_na_koniec(param.czas_s))
+            log_zapisz("Kierownik: zakonczenie na zadanie, czekam na zwrot aut");
+        else
+            log_zapisz("Kierownik: minal czas symulacji, czekam na zwrot aut");
 
-    if (generator != -1 && kill(generator, SIGTERM) == -1) perror("kill generator");
-
-    for (int p = 0; p < LICZBA_PUNKTOW; p++) {
-        Komunikat kom = {};
-        kom.mtype = p + 1;
-        kom.rodzaj = KOM_KONIEC;
-        kom.nadawca = getpid();
-        try {
-            kolejka_wyslij(zasoby.kol_id, kom);
-        } catch (const BladSystemowy& blad) {
-            obsluz_blad(blad);
-        }
+        if (kill(generator, SIGTERM) == -1) perror("kill generator");
+        czekaj_na_klientow(zasoby, generator, pracownicy);
     }
-
-    for (int i = 0; i < uruchomione; i++) czekaj_na(pracownicy[i], "Pracownik");
+    zakoncz_pracownikow(zasoby, pracownicy);
 
     int wypozyczone = 0;
     for (int i = 0; i < stan->liczba_aut; i++)
@@ -271,7 +309,6 @@ int main(int argc, char* argv[]) {
 
     usun_ipc(zasoby);
 
-    if (generator != -1) czekaj_na(generator, "Generator");
     log_zapisz("Koniec symulacji, wypozyczone auta: %d z %d", wypozyczone, wszystkie);
     log_zamknij();
     return 0;
