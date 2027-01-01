@@ -62,6 +62,8 @@ static void generuj_klientow(int liczba, int czas_s) {
             break;
         }
         if (pid == 0) {
+            signal(SIGTERM, SIG_DFL);
+            if (koniec) _exit(0);
             execl("./klient", "klient", static_cast<char*>(nullptr));
             perror("execl ./klient");
             _exit(1);

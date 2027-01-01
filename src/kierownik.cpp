@@ -15,6 +15,34 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+static const int sygnaly[] = {SIGINT, SIGTERM, SIGHUP};
+static volatile sig_atomic_t przerwanie = 0;
+static volatile pid_t grupa_klientow = 0;
+
+static void obsluga_przerwania(int sygnal) {
+    int stary_errno = errno;
+    przerwanie = sygnal;
+    if (grupa_klientow > 0) kill(-grupa_klientow, SIGTERM);
+    errno = stary_errno;
+}
+
+static void przygotuj_sygnaly(sigset_t* poprzednia) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = obsluga_przerwania;
+    sigemptyset(&sa.sa_mask);
+    for (int s : sygnaly) sigaddset(&sa.sa_mask, s);
+
+    if (sigprocmask(SIG_BLOCK, &sa.sa_mask, poprzednia) == -1) zglos_blad("sigprocmask");
+    for (int s : sygnaly)
+        if (sigaction(s, &sa, nullptr) == -1) zglos_blad("sigaction");
+}
+
+static void przywroc_sygnaly(const sigset_t* maska) {
+    for (int s : sygnaly) signal(s, SIG_DFL);
+    if (sigprocmask(SIG_SETMASK, maska, nullptr) == -1) perror("sigprocmask");
+}
+
 struct Parametry {
     int limity[LICZBA_KLAS] = {15, 15, 10, 10, 8, 4};
     int liczba_klientow = DOMYSLNA_LICZBA_KLIENTOW;
@@ -162,6 +190,7 @@ static void czekaj_na_klientow(Zasoby& z, pid_t generator, pid_t pracownicy[LICZ
         if (pid == generator) {
             if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGTERM)
                 sprawdz_wynik(pid, status, "Generator");
+            grupa_klientow = 0;
             return;
         }
 
@@ -207,25 +236,29 @@ static long teraz_ms() {
     return ts.tv_sec * 1000L + ts.tv_nsec / 1000000;
 }
 
-static bool czekaj_na_koniec(int czas_s) {
+enum PowodKonca { MINAL_CZAS, NA_ZADANIE, PRZERWANO };
+
+static PowodKonca czekaj_na_koniec(int czas_s, const sigset_t* maska) {
     const long koniec = teraz_ms() + czas_s * 1000L;
     struct pollfd wejscie = {STDIN_FILENO, POLLIN, 0};
 
     while (true) {
         long zostalo = koniec - teraz_ms();
-        if (zostalo <= 0) return false;
+        if (zostalo <= 0) return MINAL_CZAS;
 
-        int wynik = poll(&wejscie, 1, static_cast<int>(zostalo));
+        struct timespec limit = {zostalo / 1000, (zostalo % 1000) * 1000000};
+        int wynik = ppoll(&wejscie, 1, &limit, maska);
+        if (przerwanie) return PRZERWANO;
         if (wynik == -1) {
             if (errno == EINTR) continue;
-            perror("poll");
-            return true;
+            perror("ppoll");
+            return NA_ZADANIE;
         }
-        if (wynik == 0) return false;
+        if (wynik == 0) return MINAL_CZAS;
 
         char bufor[64];
         ssize_t n = read(STDIN_FILENO, bufor, sizeof bufor);
-        if (n > 0 && memchr(bufor, '\n', n) != nullptr) return true;
+        if (n > 0 && memchr(bufor, '\n', n) != nullptr) return NA_ZADANIE;
         if (n == -1 && errno == EINTR) continue;
         if (n <= 0) wejscie.fd = -1;
     }
@@ -237,7 +270,9 @@ int main(int argc, char* argv[]) {
     if (!sprawdz_limit_procesow(param.liczba_klientow)) return 1;
 
     Zasoby zasoby;
+    sigset_t maska;
     try {
+        przygotuj_sygnaly(&maska);
         utworz_ipc(zasoby);
     } catch (const BladSystemowy& blad) {
         usun_ipc(zasoby);
@@ -268,6 +303,7 @@ int main(int argc, char* argv[]) {
             break;
         }
         if (pid == 0) {
+            przywroc_sygnaly(&maska);
             char nr[4];
             snprintf(nr, sizeof nr, "%d", p + 1);
             execl("./pracownik", "pracownik", nr, static_cast<char*>(nullptr));
@@ -280,6 +316,8 @@ int main(int argc, char* argv[]) {
     pid_t generator = komplet ? fork() : -1;
     if (komplet && generator == -1) perror("fork");
     if (generator == 0) {
+        setpgid(0, 0);
+        przywroc_sygnaly(&maska);
         char liczba[12];
         char czas[12];
         snprintf(liczba, sizeof liczba, "%d", param.liczba_klientow);
@@ -290,16 +328,27 @@ int main(int argc, char* argv[]) {
     }
 
     if (generator != -1) {
-        printf("Symulacja potrwa %d s, Enter konczy ja wczesniej\n", param.czas_s);
+        if (setpgid(generator, generator) == -1 && errno != EACCES) perror("setpgid");
+        grupa_klientow = generator;
+        printf("Symulacja potrwa %d s, Enter konczy ja wczesniej, Ctrl+C przerywa\n", param.czas_s);
         fflush(stdout);
-        if (czekaj_na_koniec(param.czas_s))
-            log_zapisz("Kierownik: zakonczenie na zadanie, czekam na zwrot aut");
-        else
-            log_zapisz("Kierownik: minal czas symulacji, czekam na zwrot aut");
 
-        if (kill(generator, SIGTERM) == -1) perror("kill generator");
+        switch (czekaj_na_koniec(param.czas_s, &maska)) {
+            case MINAL_CZAS:
+                log_zapisz("Kierownik: minal czas symulacji, czekam na zwrot aut");
+                break;
+            case NA_ZADANIE:
+                log_zapisz("Kierownik: zakonczenie na zadanie, czekam na zwrot aut");
+                break;
+            case PRZERWANO:
+                break;
+        }
+        if (!przerwanie && kill(generator, SIGTERM) == -1) perror("kill generator");
+
+        if (sigprocmask(SIG_SETMASK, &maska, nullptr) == -1) perror("sigprocmask");
         czekaj_na_klientow(zasoby, generator, pracownicy);
     }
+    if (przerwanie) log_zapisz("Kierownik: przerwano sygnalem %d", static_cast<int>(przerwanie));
     zakoncz_pracownikow(zasoby, pracownicy);
 
     int wypozyczone = 0;
@@ -311,5 +360,5 @@ int main(int argc, char* argv[]) {
 
     log_zapisz("Koniec symulacji, wypozyczone auta: %d z %d", wypozyczone, wszystkie);
     log_zamknij();
-    return 0;
+    return przerwanie ? 128 + przerwanie : 0;
 }

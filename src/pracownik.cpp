@@ -4,6 +4,7 @@
 #include "log.h"
 #include "parametry.h"
 
+#include <csignal>
 #include <cstdio>
 #include <unistd.h>
 
@@ -102,6 +103,8 @@ int main(int argc, char* argv[]) {
     }
     int punkt = nr - 1;
 
+    signal(SIGINT, SIG_IGN);
+    signal(SIGHUP, SIG_IGN);
     if (log_otworz() == -1) return 1;
 
     int wynik = 0;
