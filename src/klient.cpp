@@ -26,15 +26,24 @@ static Komunikat zapytaj(int kol_id, int sem_id, int punkt, const Komunikat& kom
     return odp;
 }
 
+static int losuj_grupe() {
+    if (rand() % 2 == 0) return 1;
+    return 2 + rand() % (MAKS_GRUPA - 1);
+}
+
 static int obsluz_wizyte() {
     int punkt = rand() % LICZBA_PUNKTOW;
     int klasa = rand() % LICZBA_KLAS;
+    int grupa = losuj_grupe();
 
     int sem_id = semafory_pobierz();
     int kol_id = kolejka_pobierz();
 
-    log_zapisz("Klient przychodzi do W%d, chce auto klasy %s", punkt + 1,
-           nazwa_klasy(klasa));
+    if (grupa == 1)
+        log_zapisz("Klient przychodzi do W%d sam, chce auto klasy %s", punkt + 1, nazwa_klasy(klasa));
+    else
+        log_zapisz("Klient przychodzi do W%d w grupie %d osob, chce auto klasy %s", punkt + 1, grupa,
+                   nazwa_klasy(klasa));
 
     Komunikat kom = {};
     kom.mtype = punkt + 1;

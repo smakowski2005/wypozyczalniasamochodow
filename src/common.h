@@ -7,6 +7,7 @@ constexpr int LICZBA_KLAS = 6;
 constexpr int MAKS_AUT_KLASY_W_PUNKCIE = 5;
 constexpr int MAX_AUT = LICZBA_PUNKTOW * LICZBA_KLAS * MAKS_AUT_KLASY_W_PUNKCIE;
 constexpr int MAKS_CZAS_JAZDY = 5;
+constexpr int MAKS_GRUPA = 9;
 constexpr int DOMYSLNA_LICZBA_KLIENTOW = 30;
 constexpr int MAKS_KLIENTOW = 10000;
 constexpr int DOMYSLNY_CZAS_S = 15;
