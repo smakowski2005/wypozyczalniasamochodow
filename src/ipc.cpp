@@ -30,6 +30,12 @@ int pamiec_utworz() { return otworz_pamiec(sizeof(StanWspolny), IPC_CREAT | IPC_
 
 int pamiec_pobierz() { return otworz_pamiec(0, 0); }
 
+pid_t pamiec_tworca(int shm_id) {
+    struct shmid_ds opis;
+    if (shmctl(shm_id, IPC_STAT, &opis) == -1) zglos_blad("shmctl IPC_STAT");
+    return opis.shm_cpid;
+}
+
 StanWspolny* pamiec_dolacz(int shm_id) {
     void* adres = shmat(shm_id, nullptr, 0);
     if (adres == reinterpret_cast<void*>(-1)) zglos_blad("shmat");

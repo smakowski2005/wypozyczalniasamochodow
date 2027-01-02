@@ -4,6 +4,7 @@
 
 int pamiec_utworz();
 int pamiec_pobierz();
+pid_t pamiec_tworca(int shm_id);
 StanWspolny* pamiec_dolacz(int shm_id);
 void pamiec_odlacz(StanWspolny* stan);
 void pamiec_usun(int shm_id);

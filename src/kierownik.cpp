@@ -11,6 +11,7 @@
 #include <cstring>
 #include <ctime>
 #include <poll.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -171,6 +172,33 @@ static void usun_ipc(Zasoby& z) {
     z = Zasoby();
 }
 
+static int pobierz_jesli_istnieje(int (*pobierz)()) {
+    try {
+        return pobierz();
+    } catch (const BladSystemowy& blad) {
+        if (blad.kod() != ENOENT) throw;
+        return -1;
+    }
+}
+
+static bool czy_dziala(pid_t pid) { return kill(pid, 0) == 0 || errno != ESRCH; }
+
+static pid_t usun_pozostalosci() {
+    Zasoby stare;
+    stare.shm_id = pobierz_jesli_istnieje(pamiec_pobierz);
+    if (stare.shm_id == -1) return 0;
+
+    pid_t tworca = pamiec_tworca(stare.shm_id);
+    if (czy_dziala(tworca)) {
+        fprintf(stderr, "Symulacja juz dziala, kierownik PID %d\n", tworca);
+        return 0;
+    }
+    stare.sem_id = pobierz_jesli_istnieje(semafory_pobierz);
+    stare.kol_id = pobierz_jesli_istnieje(kolejka_pobierz);
+    usun_ipc(stare);
+    return tworca;
+}
+
 static void sprawdz_wynik(pid_t pid, int status, const char* kto) {
     if (WIFSIGNALED(status))
         fprintf(stderr, "%s PID %d zabity sygnalem %d\n", kto, pid, WTERMSIG(status));
@@ -271,8 +299,10 @@ int main(int argc, char* argv[]) {
 
     Zasoby zasoby;
     sigset_t maska;
+    pid_t poprzedni = 0;
     try {
         przygotuj_sygnaly(&maska);
+        poprzedni = usun_pozostalosci();
         utworz_ipc(zasoby);
     } catch (const BladSystemowy& blad) {
         usun_ipc(zasoby);
@@ -283,6 +313,9 @@ int main(int argc, char* argv[]) {
         usun_ipc(zasoby);
         return 1;
     }
+
+    if (poprzedni != 0)
+        log_zapisz("Kierownik: usunieto zasoby po przerwanej symulacji, PID %d", poprzedni);
 
     StanWspolny* stan = zasoby.stan;
     srand(time(nullptr));
@@ -313,11 +346,14 @@ int main(int argc, char* argv[]) {
         pracownicy[p] = pid;
     }
 
+    const pid_t kierownik = getpid();
     pid_t generator = komplet ? fork() : -1;
     if (komplet && generator == -1) perror("fork");
     if (generator == 0) {
         setpgid(0, 0);
         przywroc_sygnaly(&maska);
+        if (prctl(PR_SET_PDEATHSIG, SIGTERM) == -1) perror("prctl");
+        if (getppid() != kierownik) _exit(1);
         char liczba[12];
         char czas[12];
         snprintf(liczba, sizeof liczba, "%d", param.liczba_klientow);
